@@ -187,7 +187,7 @@ the new item on its own, as the user put it plus what the discussion so far
 makes of it. New items go right after the current one and its
 earlier sub-items: `N.1`, `N.2`, from `N.1` — `N.1.1`. Other numbers never
 change: they may already be referenced. The current item stays current.
-"Add to the end" — `iterate.py add`. A new item is free: the next session
+"Add to the end" — `iterate.py add`, same `--source` and `--text`. A new item is free: the next session
 that claims may take it before this one does.
 
 ## Other sessions
