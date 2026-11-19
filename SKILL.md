@@ -131,9 +131,20 @@ may be abandoned; take its item only when the user says so
 - **An answer is about the current item only.** Other items are not touched
   even when related: a link is one line, "back to this in item 5". No recap
   of the list, no "and as for the next ones…".
-- **Open an item briefly.** What it is, what happened and why, a question if
-  one is needed. No wall of text: the user will ask. If the project has
-  rules on how to talk to the user, they apply.
+- **Open every item self-contained.** Same session or a fresh one, first
+  item or the tenth — write as if the user has not read anything before:
+  no "as said above", "this point", "the second risk", no hints at earlier
+  answers; name things in full. Start with one paragraph, no more:
+  - the item itself — close to the source wording if there is a source,
+    otherwise a short but complete statement of what it is about. The title
+    in the state file is only a label: take the wording from the source
+    message (`iterate.py context`, `--around <uuid>`);
+  - then, if needed, why the item exists or in what context we discuss it,
+    so it is clear why it is worth discussing. Related things go here too,
+    e.g. what the user said earlier they wanted to raise in this item.
+- **Then keep it brief.** After that paragraph — the substance and a
+  question if one is needed. No wall of text: the user will ask. If the
+  project has rules on how to talk to the user, they apply.
 - **Work happens inside an item.** The user asks to fix, find, redo — do it
   within the item; the iteration goes on.
 - **The user closes an item.** "Next", "ok", "fine, leave it", "keep it" —
