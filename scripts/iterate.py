@@ -20,10 +20,13 @@ never overwrite each other's edits.
                                                close an item; the iteration is done when no
                                                item is todo or current
   iterate.py outcome <ref> <item> TEXT         set the outcome of an item without closing it
+  iterate.py note <ref> <item> TEXT            add a note to an item: something to raise when it is discussed
   iterate.py release <ref> <sid>               give the session's current item back (todo)
-  iterate.py split <ref> <item> <title> --source TEXT
-                                               new todo item N.k right after N and its sub-items
-  iterate.py add <ref> <title> --source TEXT   new todo item at the end
+  iterate.py split <ref> <item> <title> --source TEXT [--text TEXT]
+                                               new todo item N.k right after N and its sub-items;
+                                               --text: the item's full wording, stored as a quote
+  iterate.py add <ref> <title> --source TEXT [--text TEXT]
+                                               new todo item at the end
   iterate.py msgs <sid> [--last N]             recent messages of a session: uuid, time, role, snippet
   iterate.py peek <sid> [--last N]             last messages of a session in full (another session
                                                working on the same iteration)
@@ -175,6 +178,10 @@ class Item:
     def unset(self, name):
         self.body = [ln for ln in self.body if not re.match(rf"^- \*\*{name}:\*\*", ln)]
 
+    def text(self):
+        """The item's full wording: the '> ' quote block in its body."""
+        return "\n".join(ln[2:] if ln.startswith("> ") else ln[1:] for ln in self.body if ln.startswith(">")).strip()
+
     def holder(self):
         m = re.search(r"`([0-9a-f-]{8,})`", self.get("Session"))
         return m.group(1) if m else None
@@ -266,10 +273,13 @@ def print_item(st, it, sid=None):
     print(f"item={it.num}\ntitle={it.title}\nstatus={it.status}\nsource={it.get('Source')}")
     if it.get("Outcome"):
         print(f"outcome={it.get('Outcome')}")
+    if it.get("Notes"):
+        print(f"notes={it.get('Notes')}")
     print(f"progress={st.progress()} closed")
     for o in st.others(sid):
         h = o.holder()
         print(f"other={o.num}. {o.title} · {o.get('Session') or 'no session recorded'}" + (f" · {ago(h)}" if h else ""))
+    print("text:\n" + (it.text() or "(no wording stored; read the source message: iterate.py context)"))
 
 
 # ---------- commands ----------
@@ -302,6 +312,7 @@ def cmd_new(slug, sid, cwd):
 <!-- Statuses: todo, current, done, skipped. One current item per session;
      "Session" is the session that holds or held the item.
      Items split out of N are N.1, N.2... right after N.
+     Each item: fields, a blank line, then its full wording as a "> " quote.
      After the items are filled in, change them only through iterate.py. -->
 """
     p = ITER_DIR / f"{ref}.md"
@@ -402,6 +413,15 @@ def cmd_outcome(ref, num, text):
         print(f"outcome set on {num}")
 
 
+def cmd_note(ref, num, text):
+    with locked(ref) as st:
+        it = st.find(num)
+        text = " ".join(text.split())
+        it.set("Notes", f"{it.get('Notes')}; {text}" if it.get("Notes") else text)
+        st.dirty = True
+        print(f"note added to {num}")
+
+
 def cmd_release(ref, sid):
     with locked(ref) as st:
         it = st.held_by(sid)
@@ -413,8 +433,11 @@ def cmd_release(ref, sid):
         print(f"released={it.num}")
 
 
-def insert_item(st, after_idx, num, title, source):
-    it = Item(num, title, "todo", [f"- **Source:** {source}", "- **Outcome:** ", ""])
+def insert_item(st, after_idx, num, title, source, text=None):
+    body = [f"- **Source:** {source}", "- **Outcome:** ", ""]
+    if text and text.strip():
+        body += [f"> {ln}".rstrip() for ln in text.strip().split("\n")] + [""]
+    it = Item(num, title, "todo", body)
     if after_idx >= 0 and st.items[after_idx].body and st.items[after_idx].body[-1].strip():
         st.items[after_idx].body.append("")
     st.items.insert(after_idx + 1, it)
@@ -424,7 +447,7 @@ def insert_item(st, after_idx, num, title, source):
     print(f"added={num}. {title}\nprogress={st.progress()} closed")
 
 
-def cmd_split(ref, num, title, source):
+def cmd_split(ref, num, title, source, text=None):
     with locked(ref) as st:
         parent = st.find(num)
         depth = len(parent.num.split("."))
@@ -432,13 +455,13 @@ def cmd_split(ref, num, title, source):
         direct = [int(it.num.split(".")[depth]) for it in kids]
         new = f"{parent.num}.{max(direct, default=0) + 1}"
         last = max(i for i, it in enumerate(st.items) if it.num == parent.num or it.num.startswith(parent.num + "."))
-        insert_item(st, last, new, title, source)
+        insert_item(st, last, new, title, source, text)
 
 
-def cmd_add(ref, title, source):
+def cmd_add(ref, title, source, text=None):
     with locked(ref) as st:
         top = max((int(it.num.split(".")[0]) for it in st.items), default=0)
-        insert_item(st, len(st.items) - 1, str(top + 1), title, source)
+        insert_item(st, len(st.items) - 1, str(top + 1), title, source, text)
 
 
 def cmd_msgs(sid, last=8):
@@ -511,6 +534,7 @@ def main(a):
     name = opt("--name", None)
     source = opt("--source", None)
     outcome = opt("--outcome", None)
+    text = opt("--text", None)
     last = int(opt("--last", 8))
     around = opt("--around", None)
     before, after, tail = int(opt("--before", 6)), int(opt("--after", 4)), int(opt("--tail", 6))
@@ -533,12 +557,14 @@ def main(a):
         cmd_close(a[1], a[2], a[3], a[4], outcome)
     elif cmd == "outcome" and len(a) == 4:
         cmd_outcome(a[1], a[2], a[3])
+    elif cmd == "note" and len(a) == 4:
+        cmd_note(a[1], a[2], a[3])
     elif cmd == "release" and len(a) == 3:
         cmd_release(a[1], a[2])
     elif cmd == "split" and len(a) == 4 and source:
-        cmd_split(a[1], a[2], a[3], source)
+        cmd_split(a[1], a[2], a[3], source, text)
     elif cmd == "add" and len(a) == 3 and source:
-        cmd_add(a[1], a[2], source)
+        cmd_add(a[1], a[2], source, text)
     elif cmd == "msgs" and len(a) == 2:
         cmd_msgs(a[1], last)
     elif cmd == "peek" and len(a) == 2:

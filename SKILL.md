@@ -61,11 +61,21 @@ Item format:
 ### 3. <short title> — current
 - **Source:** `<session-id>`, `<uuid>` (2026-11-17 13:05), Claude
 - **Outcome:** 
+- **Notes:** also raise the rollback case
 - **Session:** `<session-id>` (notes-7e [abb8e3])
+
+> The item's full wording, copied from the source: may span several lines,
+> keep sub-points, code and numbers as they are.
 ```
 
 - **Source** — the message where the item is said in full. Items of one list
   share it; items split out later point to the message where that happened.
+- **Quote** — the item's wording, stored once when the item is created, so
+  no session has to dig it out of a transcript later. `claim` and `take`
+  print it after `text:`.
+- **Notes** — things to raise when the item is discussed: what the user
+  said about it before it came up. `iterate.py note <ref> <item> "<text>"`
+  — e.g. while on item 3 the user says "in item 7 remind me about X".
 - **Session** — the session that holds or held the item. Written by the
   script.
 - One `current` item per session; several sessions — several `current`.
@@ -84,11 +94,16 @@ Item format:
    - "Context": what the conversation was about, why we iterate, what was
      settled before. Write for a session that opens the iteration from
      scratch;
-   - items: one per item of the source, in the same order and with the same
-     wording, as a short title. Don't merge, split or add your own. A nested
-     list in the source is one item unless the user says otherwise. All
-     items are `todo`; items the conversation already closed before the
-     iteration started are `done` with their outcome.
+   - items: one per item of the source, in the same order, as a short
+     title plus the quote with the item's full wording from the source —
+     copy it, don't summarize. Wording spread over the source (an item
+     named in a list, explained in a paragraph below) — gather it into the
+     quote. Don't merge, split or add your own items. A nested list in the
+     source is one item unless the user says otherwise. All items are
+     `todo`; items the conversation already closed before the iteration
+     started are `done` with their outcome;
+   - Notes: whatever the user already said about a specific item ("about
+     the third one — I also want to discuss X").
 4. **Answer.**
    - `/iterate`, `/iterate <what>`: one line "Iteration `<ref>`, N items",
      the numbered titles in one column, then `iterate.py claim` and the
@@ -135,13 +150,13 @@ may be abandoned; take its item only when the user says so
   item or the tenth — write as if the user has not read anything before:
   no "as said above", "this point", "the second risk", no hints at earlier
   answers; name things in full. Start with one paragraph, no more:
-  - the item itself — close to the source wording if there is a source,
-    otherwise a short but complete statement of what it is about. The title
-    in the state file is only a label: take the wording from the source
-    message (`iterate.py context`, `--around <uuid>`);
+  - the item itself — close to its stored wording (`text:` from `claim` /
+    `take`), otherwise a short but complete statement of what it is about.
+    No stored wording (an old state file) — take it from the source message
+    (`iterate.py context`, `--around <uuid>`);
   - then, if needed, why the item exists or in what context we discuss it,
     so it is clear why it is worth discussing. Related things go here too,
-    e.g. what the user said earlier they wanted to raise in this item.
+    and the item's Notes: what the user wanted to raise in this item.
 - **Then keep it brief.** After that paragraph — the substance and a
   question if one is needed. No wall of text: the user will ask. If the
   project has rules on how to talk to the user, they apply.
@@ -166,8 +181,10 @@ may be abandoned; take its item only when the user says so
 
 "Make this a separate item", "let's discuss this separately later" —
 `iterate.py split <ref> <current item> "<title>" --source "\`<sid>\`,
-\`<uuid>\` (<time>), user"`, where uuid is the user's message where it was
-said (`iterate.py msgs`). New items go right after the current one and its
+\`<uuid>\` (<time>), user" --text "<full wording>"`, where uuid is the
+user's message where it was said (`iterate.py msgs`) and the wording states
+the new item on its own, as the user put it plus what the discussion so far
+makes of it. New items go right after the current one and its
 earlier sub-items: `N.1`, `N.2`, from `N.1` — `N.1.1`. Other numbers never
 change: they may already be referenced. The current item stays current.
 "Add to the end" — `iterate.py add`. A new item is free: the next session
