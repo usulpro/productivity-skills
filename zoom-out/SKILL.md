@@ -50,7 +50,7 @@ so a step to a level that exists just shows it again.
    <every line the step command printed, from target= to output=>
    ```
 
-   Wait for its result (`words=… floor=…`), then
+   Wait for its result (it ends with `words=… floor=…`), then
    `zoom.py commit <ref> <target> [--floor]` — `--floor` when it said
    `floor=yes`. The commit prints the new level.
    For `/zoom-out N`, repeat 2-3 N times and show only the last level.

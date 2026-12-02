@@ -54,7 +54,7 @@ focus drops the zoomed-in levels above the point it starts from.
    <every line the step command printed, from target= to output=>
    ```
 
-   Wait for its result (`words=… floor=…`), then
+   Wait for its result (it ends with `words=… floor=…`), then
    `zoom.py commit <ref> <target>`. The commit prints the new level.
    For `/zoom-in N`, repeat 2-3 N times and show only the last level.
 4. **Answer.** The text after `text:` exactly as printed — no preface, no
