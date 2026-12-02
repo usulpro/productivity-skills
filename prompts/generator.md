@@ -52,13 +52,31 @@ this person needs to know, at this scale".
   does not say or directly imply, and the main point of the base must
   survive every step.
 - `phase=shrink`: the text is still longer than about three paragraphs.
-  Aim for `target_size` (about 1.5 times shorter than the previous level).
-  Structure (headings, lists) may stay if it still helps; usually it gets
-  flatter.
+  Aim for `target_size` (about 1.5 times shorter than the previous level),
+  within ±20%: a step that cuts much deeper skips a level the developer
+  may have wanted. Get there by removing whole elements, not by shortening sentences:
+  - rank the parts (sections, items, fields inside items, sources,
+    caveats, examples, intros and outros) by how much they matter for the
+    developer's goal, and cut from the bottom until the size fits;
+  - for repeated structures (a list of items with the same fields), keep
+    only the fields that carry the decision and drop the rest from every
+    item; at deeper steps merge similar items into groups;
+  - provenance (who said it, timestamps, links, file paths) goes early,
+    unless the question was about provenance;
+  - talk about the answer itself goes first: greetings, "here is the
+    plan of 12 items, simple ones first", what was or wasn't checked,
+    how the answer is organized, the closing "shall we start". A zoomed-out
+    level states the content, not the shape of the text it came from;
+  - check before writing: if every heading, item and field of the previous
+    level is still there with shorter wording, you compressed instead of
+    zooming out — redo it.
 - `phase=abstract`: the text is already 1-3 paragraphs. The length ratio no
   longer matters. Each step goes one level higher in abstraction: name what
   the details add up to, the conclusion rather than the steps, the decision
-  rather than the reasons. Plain prose, no lists.
+  rather than the reasons. Plain prose, no lists. Go one step, not to the
+  end: from a few paragraphs or a list — to one paragraph; from a
+  paragraph — to two or three sentences; only from two or three sentences
+  — to one sentence. The developer may want to stop at any of these.
 - The last level is one sentence that holds the essence of the whole answer
   for this developer. If your output is one sentence, that is the floor.
 

@@ -31,6 +31,8 @@ one machine-wide folder, so any Claude Code session or profile can continue a zo
         store <dir>/pending.md as level <pos>, move there, print it
         --floor: this level is one sentence; zoom-out stops here
   zoom.py goto <ref> <pos>        move to an existing level and print it
+  zoom.py drop <ref> <pos>        delete level <pos> and the levels beyond it in the same
+                                  direction (to regenerate them); move to the level before
   zoom.py status <ref>            levels, sizes, focus, current position
   zoom.py ref <sid>               the zoom this session works on
   zoom.py list                    all zooms, newest first
@@ -220,6 +222,13 @@ def paragraphs(text):
     return len([p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()])
 
 
+def one_sentence(text):
+    t = re.sub(r"`[^`]*`", "x", text.strip())          # dots inside code don't end sentences
+    if "\n" in t:
+        return False
+    return len(re.findall(r"[.!?…](?:\s|$)", t)) <= 1
+
+
 def label(pos):
     pos = int(pos)
     return "0 (base)" if pos == 0 else f"{pos:+d}"
@@ -322,7 +331,7 @@ def cmd_open(sid, cwd, ref=None, uuid=None, text_file=None):
         same = next((st for st in mine if base and st.get("base_uuid") == base["uuid"]), None)
         if same:
             ref = same["ref"]
-        elif mine and (not base or mine[0]["sessions"][sid] > local(base["ts"], "%Y-%m-%d %H:%M:%S")):
+        elif mine and not uuid and (not base or mine[0]["sessions"][sid] > local(base["ts"], "%Y-%m-%d %H:%M:%S")):
             # attached to a zoom after the last answer here: keep working on it
             ref = mine[0]["ref"]
         elif base:
@@ -434,7 +443,7 @@ def cmd_commit(ref, pos, floor=False):
         meta = {"words": words(text), "paragraphs": paragraphs(text), "created": now()}
         if focus:
             meta["focus"] = focus
-        if floor:
+        if floor or (pos < 0 and one_sentence(text)):
             meta["floor"] = True
         st["levels"][str(pos)] = meta
         st["position"] = pos
@@ -448,6 +457,21 @@ def cmd_goto(ref, pos):
             sys.exit(f"no level {pos}; existing: {' '.join(sorted(st['levels'], key=int))}")
         st["position"] = int(pos)
         print_level(d, st, int(pos))
+
+
+def cmd_drop(ref, pos):
+    pos = int(pos)
+    if pos == 0:
+        sys.exit("level 0 is the base; it can't be dropped")
+    with locked(ref) as (d, st):
+        gone = [k for k in st["levels"] if (int(k) >= pos if pos > 0 else int(k) <= pos)]
+        for k in gone:
+            del st["levels"][k]
+            lvl_path(d, int(k)).unlink(missing_ok=True)
+        if (pos > 0 and st["position"] >= pos) or (pos < 0 and st["position"] <= pos):
+            st["position"] = pos - 1 if pos > 0 else pos + 1
+        st["pending"] = None
+        print(f"dropped={' '.join(sorted(gone, key=int)) or 'none'}\nposition={st['position']:+d}")
 
 
 def cmd_status(ref):
@@ -506,6 +530,8 @@ def main(a):
         cmd_commit(a[1], a[2], floor)
     elif cmd == "goto" and len(a) == 3:
         cmd_goto(a[1], a[2])
+    elif cmd == "drop" and len(a) == 3:
+        cmd_drop(a[1], a[2])
     elif cmd == "status" and len(a) == 2:
         cmd_status(a[1])
     elif cmd == "ref" and len(a) == 2:
