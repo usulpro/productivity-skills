@@ -27,6 +27,7 @@ so a step to a level that exists just shows it again.
 | `/zoom-out <ref>` | Attach this session to a zoom started elsewhere (refs look like `zoom-1202-1630`), then one step out |
 | `/zoom-out <pasted text>` | Start a new zoom with that text as the base |
 | `/zoom-out ref` | Print the ref for another session (`zoom.py ref <sid>`), nothing else |
+| `/zoom-out redo` | Regenerate the current level: `zoom.py drop <ref> <current position>` (drops it and the levels beyond it in that direction, moves one level back), then step out again with the same focus |
 | `/zoom-out status`, `list` | `zoom.py status <ref>`, `zoom.py list` |
 
 ## Steps

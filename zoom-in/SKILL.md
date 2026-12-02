@@ -28,6 +28,7 @@ focus drops the zoomed-in levels above the point it starts from.
 | `/zoom-in 2` | Two steps in; show only the last one |
 | `/zoom-in <ref> [focus]` | Attach this session to a zoom started elsewhere (refs look like `zoom-1202-1630`), then step in |
 | `/zoom-in ref` | Print the ref for another session (`zoom.py ref <sid>`), nothing else |
+| `/zoom-in redo` | Regenerate the current level: `zoom.py drop <ref> <current position>` (drops it and the levels beyond it in that direction, moves one level back), then step in again with the same focus |
 | `/zoom-in status`, `list` | `zoom.py status <ref>`, `zoom.py list` |
 
 ## Steps
