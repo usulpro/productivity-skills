@@ -138,6 +138,13 @@ your part of the work.
   under "Verdicts the user set…". Accepted means keep it as it is. Not
   accepted means rework or drop it. Don't argue; if the reason is unclear,
   ask in a note under it. Acknowledge with `resolve` or one reply line.
+- **Images with the user's marks.** In the image popup the user can draw
+  over any picture (pen, arrows, boxes, text) and attach it "with marks".
+  Such an attachment says `the user drew N marks over this image` and names a
+  PNG in the page's `assets/`: the image with the marks merged in. **Open
+  that file with Read before answering**: the marks are the point of the
+  comment. Marks the user drew but did not attach never reach you; they stay
+  as a layer on the page (`overlays.json`) for the user's next pass.
 - **Attached elements are what the comment is about.** Keys are
   `<block-id>.<n>` (n-th paragraph, item or row of the block), an explicit
   `{#id}`, or a block `id`. A sentence comes with its text. Find them in

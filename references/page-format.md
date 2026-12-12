@@ -140,6 +140,14 @@ Inline marks (everywhere text is rendered):
 
 `tone` everywhere: `ok`, `warn`, `risk`, `info`, `idea`, `muted`, `focus`.
 
+Every image with the popup (`image`, `gallery`, markdown images, card images)
+can be marked up by the user in the popup: pen, arrow, box, text, six colours,
+undo, clear. The marks are a separate layer per image, kept in the page folder
+(`overlays.json`) and shown over the image on the page too. Only "📎 with
+marks" sends them: the image and the layer merged into `assets/marks-N.png`.
+Images from other sites (`https://…`) can be marked but not merged; copy them
+into `assets/` when marks matter.
+
 Image and media paths:
 - `assets/<file>` for files in the page folder;
 - an absolute path, served only because the page references it;

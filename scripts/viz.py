@@ -358,6 +358,9 @@ def describe(a):
     kind, key = a.get("kind") or "element", a.get("unit") or a.get("key") or "?"
     where = f" ({a['where']})" if a.get("where") else ""
     extra = f" — {a['src']}" if a.get("src") else ""
+    if a.get("annotated"):
+        extra = (f" — the user drew {a.get('marks') or ''} marks over this image (arrows, boxes, notes): open "
+                 f"{a['annotated']} to see the image with the marks merged in; the original is {a.get('src')}")
     return f"{kind} `{key}`{where}: «{clip(a.get('text'))}»{extra}"
 
 
@@ -987,7 +990,7 @@ def page_error(d):
 
 def version_of(d):
     runs = max((mtime_ns(f) for f in runs_dir(d).glob("*")), default=0) if runs_dir(d).is_dir() else 0
-    return max(mtime_ns(d / "page.json"), mtime_ns(d / "log.jsonl"), mtime_ns(d / "meta.json"), mtime_ns(d / "delivery.json"), runs)
+    return max(mtime_ns(d / "page.json"), mtime_ns(d / "log.jsonl"), mtime_ns(d / "meta.json"), mtime_ns(d / "delivery.json"), mtime_ns(d / "overlays.json"), runs)
 
 
 def state(slug):
@@ -1009,6 +1012,7 @@ def state(slug):
         "page": read_json(d / "page.json"),
         "page_error": page_error(d),
         "widgets": widgets_state(d, read_json(d / "page.json")),
+        "overlays": read_json(d / "overlays.json", {}) or {},
         "verdicts_pending": len(pending_verdicts(d)[1]),
         "meta": {**pub, "expires": fmt_ts(expires_at(d, meta)), "done_days": DONE_DAYS},
         "sessions": sessions,
@@ -1213,6 +1217,32 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"saved": True})
         if kind in ("secret", "run", "run-stop"):
             return self.widget(d, slug, title, url, meta, kind, body)
+        if kind == "overlay":
+            # marks drawn over an image: kept as a layer of the page, nobody is told (only an attached copy is sent)
+            src, shapes = str(body.get("src") or "")[:2000], body.get("shapes")
+            if not src or not isinstance(shapes, list) or len(shapes) > 2000 or len(json.dumps(shapes)) > 2_000_000:
+                return self.send(400, {"error": "overlay?"})
+            with locked(d):
+                ov = read_json(d / "overlays.json", {}) or {}
+                if shapes:
+                    ov[src] = shapes
+                else:
+                    ov.pop(src, None)
+                write_json(d / "overlays.json", ov)
+            return self.send(200, {"saved": True})
+        if kind == "upload":
+            # an image merged with its marks, for an attachment: saved into the page's assets, nobody is told yet
+            import base64
+            m = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/=]+)", str(body.get("data") or ""))
+            raw = base64.b64decode(m.group(1)) if m else b""
+            if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) > 25_000_000:
+                return self.send(400, {"error": "a PNG image is expected"})
+            (d / "assets").mkdir(exist_ok=True)
+            with locked(d):
+                n = 1 + max([int(x) for x in re.findall(r"marks-(\d+)\.png", " ".join(f.name for f in (d / "assets").glob("marks-*.png")))] or [0])
+                f = d / "assets" / f"marks-{n}.png"
+                f.write_bytes(raw)
+            return self.send(200, {"path": str(f), "rel": f"assets/{f.name}", "n": n})
         if kind == "verdict":
             # ✓ / ✕ on an element: saved now, told to the session with the next message (or "send verdicts")
             v = body.get("verdict")

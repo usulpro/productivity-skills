@@ -53,6 +53,10 @@
       side: "side by side", overlay: "overlay", flip: "flip", diff: "difference", flipKey: "⇄ next image (Space)",
       publish: "Publish", publishTip: "Ask the session to publish a static copy of this page as an Artifact: a link to share, without comments back",
       publishMsg: "Publish this page as a shareable Artifact: a static copy, no feedback channel.",
+      dPan: "Move and zoom (no drawing)", dPen: "Pen", dArrow: "Arrow", dRect: "Box", dText: "Text: click where it goes", dUndo: "Undo (Ctrl+Z)", dClear: "Clear all marks on this image",
+      dAttach: "with marks", dAttachTip: "Attach this image with your marks to the message: the session gets one merged picture. Marks you don't attach stay here only",
+      dClearAsk: "Remove all marks from this image?", dTextPh: "text, Enter", dMarked: "image with marks", dAttached: "Attached with marks: write the comment and send",
+      dTainted: "this image comes from another site: it can't be merged with the marks",
       wSecretTitle: "Secret", wFile: "file", wWrites: "writes", wFileWhole: "the whole file", wShow: "Show / hide",
       wSecretPh: "Paste the value", wSecretGo: "Write", wSecretNote: "The value goes straight into the file: not into the session, not into the page log. A backup of the file is kept.",
       wSecretDone: "written {at} · {a} · {n} chars · {id}", wSecretFail: "not written: {e}",
@@ -101,6 +105,10 @@
       side: "рядом", overlay: "наложение", flip: "переключение", diff: "разница", flipKey: "⇄ следующая картинка (Пробел)",
       publish: "Опубликовать", publishTip: "Попросить сессию опубликовать статичную копию страницы как Artifact: ссылка для показа, без обратной связи",
       publishMsg: "Опубликуй эту страницу как Artifact для показа: статичная копия, без обратной связи.",
+      dPan: "Двигать и масштабировать (без рисования)", dPen: "Карандаш", dArrow: "Стрелка", dRect: "Прямоугольник", dText: "Текст: кликни, где он будет", dUndo: "Отменить (Ctrl+Z)", dClear: "Стереть все пометки на этой картинке",
+      dAttach: "с пометками", dAttachTip: "Приложить картинку с пометками к сообщению: сессия получит одну склеенную картинку. Неприложенные пометки остаются только здесь",
+      dClearAsk: "Стереть все пометки с этой картинки?", dTextPh: "текст, Enter", dMarked: "картинка с пометками", dAttached: "Приложено с пометками: напиши комментарий и отправь",
+      dTainted: "картинка с другого сайта: склеить её с пометками нельзя",
       wSecretTitle: "Секрет", wFile: "файл", wWrites: "запишет", wFileWhole: "весь файл", wShow: "Показать / скрыть",
       wSecretPh: "Вставь значение", wSecretGo: "Записать", wSecretNote: "Значение уходит прямо в файл: не в сессию и не в журнал страницы. Бэкап файла сохраняется.",
       wSecretDone: "записано {at} · {a} · {n} симв. · {id}", wSecretFail: "не записано: {e}",
@@ -289,7 +297,7 @@
   }
   function plain(el) {
     const c = el.cloneNode(true);
-    c.querySelectorAll(".tools, .tools-cell, .anno, .cmk, .vd, .fnref, .anno-row, .cmp-bar, .w-status, .w-out, .w-row, .w-note").forEach((x) => x.remove());
+    c.querySelectorAll(".tools, .tools-cell, .anno, .cmk, .vd, .fnref, .anno-row, .cmp-bar, .w-status, .w-out, .w-row, .w-note, svg.ovl").forEach((x) => x.remove());
     c.querySelectorAll("p, div, li, h1, h2, h3, h4, figcaption, blockquote, pre, br").forEach((x) => x.append(" "));
     c.querySelectorAll("td, th").forEach((x, i, all) => { if (x.nextElementSibling) x.append(" | "); });
     if (el.tagName === "LI") c.querySelectorAll("ul, ol").forEach((x) => x.remove());
@@ -853,6 +861,7 @@
     renderAnnotations();
     renderMarkers();
     renderVerdicts();
+    syncOverlays();
     renderQueue();
     syncAttach();
     renderThread();
@@ -1147,12 +1156,12 @@
       b.title = u && att.has(u.dataset.key) ? t("detach") : t("attach");
     });
   }
-  const KIND_MARK = { sentence: "❝", selection: "❝", paragraph: "¶", heading: "§", section: "§", item: "•", row: "≡", image: "▣", code: "</>", card: "▭", quote: "❞" };
+  const KIND_MARK = { sentence: "❝", selection: "❝", paragraph: "¶", heading: "§", section: "§", item: "•", row: "≡", image: "▣", code: "</>", card: "▭", quote: "❞", marked: "✎" };
   function renderChips() {
     const c = $("#chips");
     c.innerHTML = "";
     att.forEach((a, key) => {
-      const ch = h("span", "achip", `<span class="k">${esc(KIND_MARK[a.kind] || "◇")}</span><span class="x-t">${esc(clip(a.text || a.key, 60))}</span>`);
+      const ch = h("span", "achip", `${a.preview ? `<img class="ach-img" src="${esc(a.preview)}" alt="">` : ""}<span class="k">${esc(KIND_MARK[a.kind] || "◇")}</span><span class="x-t">${esc(clip(a.text || a.key, 60))}</span>`);
       ch.title = `${a.where ? a.where + "\n" : ""}${clip(a.text, 400)}\n\n${t("chipTip")}`;
       ch.addEventListener("click", () => reveal(a.unit));
       const x = h("button", "", "✕");
@@ -1536,14 +1545,15 @@
   const lb = h("div", "lb");
   lb.setAttribute("role", "dialog");
   lb.setAttribute("aria-modal", "true");
-  lb.innerHTML = `<div class="lb-stage"><img alt=""></div>
+  lb.innerHTML = `<div class="lb-stage"><div class="lb-wrap"><img alt=""><svg class="ovl lb-ovl" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+    <div class="lb-draw"></div>
     <button class="lb-nav lb-prev" data-a="prev">‹</button><button class="lb-nav lb-next" data-a="next">›</button>
     <div class="lb-bar"><span class="lb-count"></span><button data-a="out">−</button><button data-a="fit"></button><button data-a="in">+</button>
     <span class="lb-title"></span><button data-a="attach">📎</button><button data-a="ask">?</button><a data-a="open" target="_blank" rel="noopener">↗</a><button data-a="close">✕</button></div>`;
   document.body.appendChild(lb);
-  const lbStage = $(".lb-stage", lb), lbImg = $("img", lbStage);
+  const lbStage = $(".lb-stage", lb), lbImg = $("img", lbStage), lbWrap = $(".lb-wrap", lb), lbOvl = $(".lb-ovl", lb);
   let lbItems = [], lbIdx = 0, sc = 1, px = 0, py = 0, lbOpener = null;
-  const lbTf = () => { lbImg.style.transform = `translate(${px}px, ${py}px) scale(${sc})`; $("[data-a=fit]", lb).textContent = `${Math.round(sc * 100)}%`; };
+  const lbTf = () => { lbWrap.style.transform = `translate(${px}px, ${py}px) scale(${sc})`; $("[data-a=fit]", lb).textContent = `${Math.round(sc * 100)}%`; };
   const lbZoom = (f) => { sc = Math.min(8, Math.max(0.25, sc * f)); lbTf(); };
   const lbReset = () => { sc = 1; px = 0; py = 0; lbTf(); };
   function lbShow(i) {
@@ -1557,6 +1567,7 @@
     $("[data-a=open]", lb).href = it.src;
     const u = it.closest(".u");
     $("[data-a=attach]", lb).classList.toggle("on", !!(u && att.has(u.dataset.key)));
+    drawOpen(it);
   }
   function lbOpen(img) {
     lbOpener = img;
@@ -1569,7 +1580,7 @@
       .forEach(([a, k]) => { $(`[data-a=${a}]`, lb).title = t(k); });
     $("[data-a=close]", lb).focus();
   }
-  function lbClose() { lb.classList.remove("open"); document.body.style.overflow = ""; if (lbOpener && document.contains(lbOpener)) lbOpener.focus?.(); }
+  function lbClose() { drawCancelText(); lb.classList.remove("open"); document.body.style.overflow = ""; if (lbOpener && document.contains(lbOpener)) lbOpener.focus?.(); }
   function lbAct(a) {
     const it = lbItems[lbIdx], u = it && it.closest(".u");
     if (a === "close") lbClose(); else if (a === "prev") lbShow(lbIdx - 1); else if (a === "next") lbShow(lbIdx + 1);
@@ -1590,6 +1601,8 @@
   });
   document.addEventListener("keydown", (e) => {
     if (!lb.classList.contains("open")) return;
+    if (e.target.closest && e.target.closest(".lb input")) return;  // typing a text mark
+    if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "я")) { e.preventDefault(); e.stopPropagation(); drawUndo(); return; }
     const k = e.key;
     const map = { Escape: "close", ArrowLeft: "prev", ArrowRight: "next", "+": "in", "=": "in", "-": "out", "0": "fit", z: "fit", "я": "fit", a: "attach", "ф": "attach", q: "ask", "й": "ask" };
     if (k === "Tab") { e.preventDefault(); const f = $$("button:not([hidden]), a", lb); const i = f.indexOf(document.activeElement); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); return; }
@@ -1603,6 +1616,186 @@
   lbImg.addEventListener("pointermove", (e) => { if (drag) { px = e.clientX - drag.sx; py = e.clientY - drag.sy; lbTf(); } });
   lbImg.addEventListener("pointerup", () => { drag = null; lbStage.classList.remove("drag"); });
   lbImg.addEventListener("dblclick", () => lbAct("fit"));
+
+  // ---------- marks on images: pen, arrow, box, text ----------
+  // A separate layer per image, kept by the service (overlays.json) so it survives reloads and can be cleared.
+  // Drawing alone tells the session nothing; "attach with marks" merges image + layer into a PNG for the message.
+  const OVL = new Map();        // image src (as in page.json) -> shapes in the image's own pixels
+  const ovlDirty = new Map();   // src -> timer of a pending save
+  const COLORS = ["#e5322d", "#f2b705", "#1f7ae0", "#16a34a", "#ffffff", "#111111"];
+  let tool = null, color = COLORS[0], cur = null, lbSrc = "", lbW = 0, lbH = 0, textBox = null;
+  const srcOf = (img) => img.dataset.src || img.getAttribute("src") || "";
+  const sw = (W, H) => Math.max(2, Math.round(Math.max(W, H) / 320));
+  const fs = (W, H) => Math.max(14, Math.round(Math.max(W, H) / 42));
+  function shapeSvg(s, W, H) {
+    const w = sw(W, H), c = esc(s.c || COLORS[0]);
+    const line = `stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+    if (s.t === "pen") return `<polyline points="${s.p.map((q) => q.join(",")).join(" ")}" ${line}/>`;
+    if (s.t === "rect") return `<rect x="${Math.min(s.x1, s.x2)}" y="${Math.min(s.y1, s.y2)}" width="${Math.abs(s.x2 - s.x1)}" height="${Math.abs(s.y2 - s.y1)}" ${line}/>`;
+    if (s.t === "arrow") {
+      const a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1), L = w * 5;
+      const p1 = [s.x2 - L * Math.cos(a - 0.45), s.y2 - L * Math.sin(a - 0.45)], p2 = [s.x2 - L * Math.cos(a + 0.45), s.y2 - L * Math.sin(a + 0.45)];
+      return `<line x1="${s.x1}" y1="${s.y1}" x2="${s.x2 - (L * 0.6) * Math.cos(a)}" y2="${s.y2 - (L * 0.6) * Math.sin(a)}" ${line}/><polygon points="${s.x2},${s.y2} ${p1.join(",")} ${p2.join(",")}" fill="${c}"/>`;
+    }
+    if (s.t === "text") {
+      const f = fs(W, H);
+      return `<text x="${s.x}" y="${s.y}" font-family="system-ui, sans-serif" font-weight="700" font-size="${f}" fill="${c}" stroke="${c === "#111111" ? "#fff" : "#000"}" stroke-opacity=".55" stroke-width="${Math.max(1, f / 9)}" paint-order="stroke" dominant-baseline="hanging">${esc(s.text)}</text>`;
+    }
+    return "";
+  }
+  const layerSvg = (shapes, W, H) => (shapes || []).map((s) => shapeSvg(s, W, H)).join("");
+  function paintLb() {
+    if (!lbW) return;
+    lbOvl.setAttribute("viewBox", `0 0 ${lbW} ${lbH}`);
+    lbOvl.innerHTML = layerSvg(OVL.get(lbSrc), lbW, lbH) + (cur ? shapeSvg(cur, lbW, lbH) : "");
+    const n = (OVL.get(lbSrc) || []).length;
+    $$("[data-d=undo], [data-d=clear], [data-d=attach]", lb).forEach((b) => (b.disabled = !n));
+  }
+  function drawBar() {
+    const bar = $(".lb-draw", lb);
+    const tb = (d, label, tip) => `<button type="button" data-d="${d}" title="${esc(tip)}">${label}</button>`;
+    bar.innerHTML = tb("pan", "✋", t("dPan")) + tb("pen", "✎", t("dPen")) + tb("arrow", "↗", t("dArrow")) + tb("rect", "▭", t("dRect")) + tb("text", "T", t("dText")) +
+      `<span class="d-sep"></span>` + COLORS.map((c) => `<button type="button" class="d-col" data-col="${c}" style="--c:${c}" title="${esc(c)}"></button>`).join("") +
+      `<span class="d-sep"></span>` + tb("undo", "↶", t("dUndo")) + tb("clear", "🗑", t("dClear")) +
+      `<button type="button" class="d-attach" data-d="attach" title="${esc(t("dAttachTip"))}">📎 ${esc(t("dAttach"))}</button>`;
+    syncBar();
+  }
+  function syncBar() {
+    $$("[data-d]", lb).forEach((b) => b.classList.toggle("on", b.dataset.d === (tool || "pan")));
+    $$("[data-col]", lb).forEach((b) => b.classList.toggle("on", b.dataset.col === color));
+    lb.classList.toggle("drawing", !!tool);
+  }
+  function drawOpen(img) {
+    drawCancelText();
+    lbSrc = srcOf(img);
+    lbW = lbH = 0;
+    lbOvl.innerHTML = "";
+    if (!$(".lb-draw button", lb)) drawBar();
+    const ready = () => { lbW = lbImg.naturalWidth; lbH = lbImg.naturalHeight; paintLb(); };
+    if (lbImg.complete && lbImg.naturalWidth) ready(); else lbImg.addEventListener("load", ready, { once: true });
+    syncBar();
+  }
+  function ovlSave(src) {
+    clearTimeout(ovlDirty.get(src));
+    ovlDirty.set(src, setTimeout(async () => {
+      try { await post({ kind: "overlay", src, shapes: OVL.get(src) || [] }); } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
+      ovlDirty.delete(src);
+    }, 500));
+  }
+  function commit(s) {
+    if (!OVL.has(lbSrc)) OVL.set(lbSrc, []);
+    OVL.get(lbSrc).push(s);
+    ovlSave(lbSrc); paintLb(); renderOverlays();
+  }
+  function drawUndo() { const a = OVL.get(lbSrc); if (a && a.length) { a.pop(); ovlSave(lbSrc); paintLb(); renderOverlays(); } }
+  function at(e) { const r = lbOvl.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * lbW), Math.round((e.clientY - r.top) / r.height * lbH)]; }
+  function drawCancelText() { const b = textBox; textBox = null; if (b) b.remove(); }  // remove() fires blur: clear first
+  function startText(e, p) {
+    drawCancelText();
+    const inp = h("input", "d-text");
+    inp.placeholder = t("dTextPh");
+    inp.style.left = `${e.clientX}px`; inp.style.top = `${e.clientY}px`; inp.style.color = color;
+    lb.appendChild(inp);
+    textBox = inp;
+    setTimeout(() => inp.focus(), 0);
+    inp.addEventListener("keydown", (k) => {
+      if (k.key === "Enter") { k.preventDefault(); const v = inp.value.trim(); drawCancelText(); if (v) commit({ t: "text", x: p[0], y: p[1], text: v.slice(0, 300), c: color }); }
+      else if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); drawCancelText(); }
+    });
+    inp.addEventListener("blur", () => { const v = inp.value.trim(); if (textBox === inp) { drawCancelText(); if (v) commit({ t: "text", x: p[0], y: p[1], text: v.slice(0, 300), c: color }); } });
+  }
+  lbOvl.addEventListener("pointerdown", (e) => {
+    if (!tool || !lbW) return;
+    e.preventDefault(); e.stopPropagation();
+    const p = at(e);
+    if (tool === "text") { startText(e, p); return; }
+    lbOvl.setPointerCapture(e.pointerId);
+    cur = tool === "pen" ? { t: "pen", p: [p], c: color } : { t: tool, x1: p[0], y1: p[1], x2: p[0], y2: p[1], c: color };
+    paintLb();
+  });
+  lbOvl.addEventListener("pointermove", (e) => {
+    if (!cur) return;
+    const p = at(e);
+    if (cur.t === "pen") { const l = cur.p[cur.p.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 2) cur.p.push(p); }
+    else { cur.x2 = p[0]; cur.y2 = p[1]; }
+    paintLb();
+  });
+  const endShape = () => {
+    if (!cur) return;
+    const s = cur; cur = null;
+    const big = s.t === "pen" ? s.p.length > 1 : Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 4;
+    if (big) commit(s); else paintLb();
+  };
+  lbOvl.addEventListener("pointerup", endShape);
+  lbOvl.addEventListener("pointercancel", endShape);
+  lb.addEventListener("click", async (e) => {
+    const col = e.target.closest("[data-col]");
+    if (col) { color = col.dataset.col; syncBar(); return; }
+    const b = e.target.closest("[data-d]");
+    if (!b) return;
+    e.stopPropagation();
+    const d = b.dataset.d;
+    if (["pan", "pen", "arrow", "rect", "text"].includes(d)) { tool = d === "pan" ? null : d; drawCancelText(); syncBar(); }
+    else if (d === "undo") drawUndo();
+    else if (d === "clear") { if ((OVL.get(lbSrc) || []).length && confirm(t("dClearAsk"))) { OVL.set(lbSrc, []); ovlSave(lbSrc); paintLb(); renderOverlays(); } }
+    else if (d === "attach") attachMarked(b);
+  }, true);
+
+  // image + layer → one PNG in the page's assets; the attachment points the session at that file
+  async function attachMarked(btn) {
+    const it = lbItems[lbIdx], u = it && it.closest(".u");
+    const shapes = OVL.get(lbSrc) || [];
+    if (!u || !shapes.length || !lbW) return;
+    btn.disabled = true;
+    try {
+      const k = Math.min(1, 4000 / Math.max(lbW, lbH));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(lbW * k); cv.height = Math.round(lbH * k);
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(lbImg, 0, 0, cv.width, cv.height);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${lbW}" height="${lbH}" viewBox="0 0 ${lbW} ${lbH}">${layerSvg(shapes, lbW, lbH)}</svg>`;
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      const ov = new Image();
+      await new Promise((ok, bad) => { ov.onload = ok; ov.onerror = () => bad(new Error("overlay")); ov.src = url; });
+      ctx.drawImage(ov, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      let data;
+      try { data = cv.toDataURL("image/png"); } catch (_) { throw new Error(t("dTainted")); }
+      const res = await post({ kind: "upload", src: lbSrc, data });
+      const base = attachmentOf(u, "unit");
+      const a = { ...base, key: `${base.unit}#marks${res.n}`, kind: "marked", text: `${t("dMarked")}: ${it.dataset.cap || base.text || lbSrc}`,
+        src: lbSrc, annotated: res.path, preview: fileUrl(res.rel), marks: shapes.length };
+      att.set(a.key, a);
+      saveDraft(); renderChips(); syncAttach(); sendLabel();
+      toast(t("dAttached"));
+    } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
+    btn.disabled = false;
+  }
+
+  // the same layer over the image on the page, so marks stay visible after the popup closes
+  function renderOverlays() {
+    $$("img[data-lb]").forEach((img) => {
+      if (img.closest(".lb, .cmp")) return;  // compare views move and blend images: marks show in the popup only
+      const shapes = OVL.get(srcOf(img)) || [];
+      const thumb = !!img.closest(".gal");  // thumbnails are cropped like object-fit: cover, top
+      let wrap = img.parentElement.classList.contains("ovl-wrap") ? img.parentElement : null;
+      if (!shapes.length) { if (wrap) $("svg.ovl", wrap)?.remove(); return; }
+      if (!wrap) { wrap = h("span", `ovl-wrap${thumb ? " ovl-block" : ""}`); img.replaceWith(wrap); wrap.appendChild(img); }
+      let svg = $("svg.ovl", wrap);
+      if (!svg) { svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "ovl"); wrap.appendChild(svg); }
+      const paint = () => { const W = img.naturalWidth, H = img.naturalHeight; if (!W) return; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", thumb ? "xMidYMin slice" : "none"); svg.innerHTML = layerSvg(shapes, W, H); };
+      if (img.complete && img.naturalWidth) paint(); else img.addEventListener("load", paint, { once: true });
+    });
+  }
+  function syncOverlays() {
+    // the service's copy wins, except for images with a save still pending here
+    const srv = (S && S.overlays) || {};
+    for (const [src, shapes] of Object.entries(srv)) if (!ovlDirty.has(src)) OVL.set(src, shapes);
+    for (const src of [...OVL.keys()]) if (!(src in srv) && !ovlDirty.has(src)) OVL.delete(src);
+    renderOverlays();
+    if (lb.classList.contains("open")) paintLb();
+  }
 
   // ---------- data ----------
   function busy() {
