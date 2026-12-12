@@ -143,8 +143,7 @@ Inline marks (everywhere text is rendered):
 Every image with the popup (`image`, `gallery`, markdown images, card images)
 can be marked up by the user in the popup: pen, arrow, box, text, six colours,
 undo, clear. The marks are a separate layer per image, kept in the page folder
-(`overlays.json`) and shown over the image on the page too. Only "📎 with
-marks" sends them: the image and the layer merged into `assets/marks-N.png`.
+(`overlays.json`) and shown over the image on the page too. Attaching a marked image with the usual 📎 sends them: the image and the layer merged into `assets/marks-N.png`.
 Images from other sites (`https://…`) can be marked but not merged; copy them
 into `assets/` when marks matter.
 

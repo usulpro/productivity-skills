@@ -1654,15 +1654,14 @@
     lbOvl.setAttribute("viewBox", `0 0 ${lbW} ${lbH}`);
     lbOvl.innerHTML = layerSvg(OVL.get(lbSrc), lbW, lbH) + (cur ? shapeSvg(cur, lbW, lbH) : "");
     const n = (OVL.get(lbSrc) || []).length;
-    $$("[data-d=undo], [data-d=clear], [data-d=attach]", lb).forEach((b) => (b.disabled = !n));
+    $$("[data-d=undo], [data-d=clear]", lb).forEach((b) => (b.disabled = !n));
   }
   function drawBar() {
     const bar = $(".lb-draw", lb);
     const tb = (d, label, tip) => `<button type="button" data-d="${d}" title="${esc(tip)}">${label}</button>`;
     bar.innerHTML = tb("pan", "✋", t("dPan")) + tb("pen", "✎", t("dPen")) + tb("arrow", "↗", t("dArrow")) + tb("rect", "▭", t("dRect")) + tb("text", "T", t("dText")) +
       `<span class="d-sep"></span>` + COLORS.map((c) => `<button type="button" class="d-col" data-col="${c}" style="--c:${c}" title="${esc(c)}"></button>`).join("") +
-      `<span class="d-sep"></span>` + tb("undo", "↶", t("dUndo")) + tb("clear", "🗑", t("dClear")) +
-      `<button type="button" class="d-attach" data-d="attach" title="${esc(t("dAttachTip"))}">📎 ${esc(t("dAttach"))}</button>`;
+      `<span class="d-sep"></span>` + tb("undo", "↶", t("dUndo")) + tb("clear", "🗑", t("dClear"));
     syncBar();
   }
   function syncBar() {
@@ -1685,6 +1684,12 @@
     ovlDirty.set(src, setTimeout(async () => {
       try { await post({ kind: "overlay", src, shapes: OVL.get(src) || [] }); } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
       ovlDirty.delete(src);
+      // already attached: the message should carry the marks as they are now
+      for (const a of [...att.values()].filter((x) => x.src === src && x.scope === "unit")) {
+        const el = UNITS.get(a.unit);
+        const img = src === lbSrc && lb.classList.contains("open") ? lbImg : el && (el.matches("img") ? el : $$("img[data-lb]", el).find((x) => srcOf(x) === src));
+        if (img) attachWithMarks(a, img, img.dataset.cap, true);
+      }
     }, 500));
   }
   function commit(s) {
@@ -1743,23 +1748,18 @@
     if (["pan", "pen", "arrow", "rect", "text"].includes(d)) { tool = d === "pan" ? null : d; drawCancelText(); syncBar(); }
     else if (d === "undo") drawUndo();
     else if (d === "clear") { if ((OVL.get(lbSrc) || []).length && confirm(t("dClearAsk"))) { OVL.set(lbSrc, []); ovlSave(lbSrc); paintLb(); renderOverlays(); } }
-    else if (d === "attach") attachMarked(b);
   }, true);
 
-  // image + layer → one PNG in the page's assets; the attachment points the session at that file
-  async function attachMarked(btn) {
-    const it = lbItems[lbIdx], u = it && it.closest(".u");
-    if (!u || !(OVL.get(lbSrc) || []).length) return;
-    btn.disabled = true;
-    const a = attachmentOf(u, "unit");
-    att.delete(a.key);
-    await attachWithMarks(a, lbImg, it.dataset.cap);
-    btn.disabled = false;
-  }
-  // Any way of attaching an image (📎 on the page, in the popup, "with marks") sends the marked copy when the
-  // image has marks: attaching it is the user's choice to send what they drew. Unattached marks stay here.
-  async function attachWithMarks(a, imgEl, cap) {
+  // The usual 📎 (on the page or in the popup) sends a marked image as one PNG: the image with its layer merged in,
+  // saved to the page's assets. Attaching is the user's choice to send what they drew; unattached marks stay here.
+  // Drawing more on an image that is already attached refreshes the attached copy.
+  async function attachWithMarks(a, imgEl, cap, quiet = false) {
     const shapes = OVL.get(a.src) || [];
+    a = { ...a, kind: a.baseKind || a.kind, baseKind: a.baseKind || a.kind };
+    for (const k of ["annotated", "preview", "marks"]) delete a[k];
+    if (a.plainText) a.text = a.plainText;
+    if (!shapes.length) { att.set(a.key, a); saveDraft(); renderChips(); syncAttach(); sendLabel(); return; }
+    a.plainText = a.text;
     try {
       const W = imgEl.naturalWidth, H = imgEl.naturalHeight;
       if (!W) throw new Error("image not loaded");
@@ -1780,7 +1780,7 @@
       const res = await post({ kind: "upload", src: a.src, data });
       att.set(a.key, { ...a, kind: "marked", text: `${t("dMarked")}: ${cap || a.text || a.src}`,
         annotated: res.path, preview: fileUrl(res.rel), marks: shapes.length });
-      toast(t("dAttached"));
+      if (!quiet) toast(t("dAttached"));
     } catch (e) {
       att.set(a.key, a);  // still attach the image itself, and say why the marks are missing
       toast(t("error", { e: e.message }), null, null, "warn");

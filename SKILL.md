@@ -139,7 +139,8 @@ your part of the work.
   accepted means rework or drop it. Don't argue; if the reason is unclear,
   ask in a note under it. Acknowledge with `resolve` or one reply line.
 - **Images with the user's marks.** In the image popup the user can draw
-  over any picture (pen, arrows, boxes, text) and attach it "with marks".
+  over any picture (pen, arrows, boxes, text); attaching a marked image with
+  the usual 📎 sends it with the marks.
   Such an attachment says `the user drew N marks over this image` and names a
   PNG in the page's `assets/`: the image with the marks merged in. **Open
   that file with Read before answering**: the marks are the point of the
