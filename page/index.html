@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>viz</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="donebar" id="donebar" hidden></div>
+<header class="top" id="top">
+  <div class="top-main">
+    <div class="top-kicker" id="kicker"></div>
+    <h1 id="title">…</h1>
+    <div class="top-sub" id="subtitle"></div>
+  </div>
+  <div class="top-side">
+    <div class="top-badges" id="badges"></div>
+    <div class="top-meta" id="meta"></div>
+  </div>
+</header>
+
+<div class="layout" id="layout">
+  <aside class="side side-left" id="left"></aside>
+  <main class="main" id="main"></main>
+  <aside class="side side-right" id="right"></aside>
+</div>
+
+<footer class="foot" id="foot">
+  <div class="thread" id="thread" hidden></div>
+  <div class="composer">
+    <div class="queue" id="queue" hidden></div>
+    <div class="chips" id="chips"></div>
+    <div class="composer-row">
+      <textarea id="msg" rows="1"></textarea>
+      <button class="btn btn-primary" id="send" type="button"></button>
+    </div>
+  </div>
+  <div class="statusbar">
+    <span id="st-session" class="st"></span>
+    <span id="st-activity" class="st act"></span>
+    <span id="st-open" class="st"></span>
+    <span id="st-updated" class="st"></span>
+    <button class="linkbtn" id="publish" type="button"></button>
+    <button class="linkbtn linkbtn-2" id="done" type="button"></button>
+    <button class="linkbtn linkbtn-2" id="toggle-thread" type="button"></button>
+  </div>
+</footer>
+
+<div class="sntools" id="sntools" hidden>
+  <button type="button" data-act="attach">📎</button><button type="button" data-act="ask">?</button>
+</div>
+<div class="selpill" id="selpill" hidden>
+  <button type="button" data-act="attach"></button><button type="button" data-act="ask"></button>
+</div>
+<div class="toasts" id="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
