@@ -1156,7 +1156,7 @@ class Handler(BaseHTTPRequestHandler):
                         out = ""
                     status = f"exit {r['exit']}" + (f", stopped: {r['stopped']}" if r.get("stopped") else "") + f", {r['seconds']}s"
                     lines = [f"{head}The command of block `{bid}` on {ref}, run by the user, finished: {status}.",
-                             f"Folder: `{spec['cwd']}`", f"Command: `{clip(spec['command'], 600)}`", f"Journal entry {j['id']}, full output: {r['output']}"]
+                             f"Folder: `{spec['cwd']}`", "Command:", "```", spec["command"] if len(spec["command"]) <= 1500 else spec["command"][:1500] + "\n…", "```", f"Journal entry {j['id']}, full output: {r['output']}"]
                     if spec["report"] == "tail":
                         tail = "\n".join(out.splitlines()[-40:])[-4000:]
                         lines += ["Last lines of the output:", "```", tail or "(no output)", "```"]
