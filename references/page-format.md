@@ -101,6 +101,42 @@ Inline marks (everywhere text is rendered):
 | `html` | `html`, `caption`, `sandbox`, `height` | Agent-written SVG or HTML: diagrams, mockups. Sanitized; `"sandbox": true` runs scripts in an isolated frame |
 | `audio`, `video` | `src`, `title`, `caption`, `md`, `poster` | Players |
 | `divider` | none | A rule |
+| `secret` | `id`, `path`, `format`, `key`, `template`, `export`, `create`, `title`, `md` | A field where the user pastes a key or token; the service writes it into the file. See below |
+| `command` | `id`, `cwd`, `command`, `md`, `expect`, `timeout`, `report`, `title` | A command the user reads in a dialog and runs. See below |
+
+### `secret`: a value into a file, past the session
+
+```json
+{"type": "secret", "id": "openai-key", "title": "OpenAI API key",
+ "md": "Needed for the eval script. Paste the key from the team vault.",
+ "path": "/home/me/project/.env.local", "format": "env", "key": "OPENAI_API_KEY"}
+```
+
+| `format` | Writes | Needs |
+| --- | --- | --- |
+| `env` (default) | `KEY=value` in a dotenv or shell file. An existing assignment is replaced in place, keeping `export`, its quote style and a trailing `# comment`; otherwise a line is appended (`"export": true` adds `export `). Quotes are chosen so the value reads back exactly | `key`: a variable name |
+| `json` | The value at a dotted path (`auth.token`), creating objects on the way; indentation is kept. Files with comments (JSONC) are refused | `key`: dotted path |
+| `line` | A line from `template`, e.g. `export OPENAI_API_KEY="{value}"`: lines that start like the template (up to `{value}`) are replaced, else the line is appended. Inside `"…"` the value is escaped for the shell | `template` with `{value}` once; `{key}` is filled from `key` |
+| `file` | The whole file is the value (key files, PEM). The only format that takes several lines | — |
+
+- `path` is absolute. A missing file is created with mode 600 unless `"create": false`; a symlink stays, its target is written.
+- Every write: a lock, a backup of the file, an atomic replace keeping the file mode, a re-read that checks the value is there and nothing else changed (else the file is put back). It goes to the profile's journal (`viz.py secrets log`) with the backup path; `viz.py secrets rollback sN` undoes it. Backups are kept 30 days (`VIZ_BACKUP_DAYS`).
+- The session gets: file, key, added or replaced, length, journal id. Never the value.
+
+### `command`: the user runs it
+
+```json
+{"type": "command", "id": "migrate", "title": "Run the migration",
+ "cwd": "/home/me/project", "command": "pnpm db:migrate",
+ "md": "Applies the two pending migrations to the **local** database.",
+ "expect": "`2 migrations applied`. On a conflict it stops and changes nothing.",
+ "timeout": 300, "report": "tail"}
+```
+
+- The card shows the folder and the command; **Run…** opens a dialog with the folder, the command, `md` (what it does) and `expect` (what may come out). It runs only after **Run** there.
+- `/bin/bash -c` in `cwd`, no stdin, no terminal; stopped after `timeout` seconds (default 600) or by **Stop**. Output streams into the card.
+- The session gets the exit code and, with `report: "tail"` (default), the last 40 lines of output. `report: "status"`: only the exit code, for output that may hold secrets.
+- If the block changes after the page showed it, a run (or a secret write) is refused until the page reloads: what runs is what the user read.
 
 `tone` everywhere: `ok`, `warn`, `risk`, `info`, `idea`, `muted`, `focus`.
 

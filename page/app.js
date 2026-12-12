@@ -53,6 +53,15 @@
       side: "side by side", overlay: "overlay", flip: "flip", diff: "difference", flipKey: "⇄ next image (Space)",
       publish: "Publish", publishTip: "Ask the session to publish a static copy of this page as an Artifact: a link to share, without comments back",
       publishMsg: "Publish this page as a shareable Artifact: a static copy, no feedback channel.",
+      wSecretTitle: "Secret", wFile: "file", wWrites: "writes", wFileWhole: "the whole file", wShow: "Show / hide",
+      wSecretPh: "Paste the value", wSecretGo: "Write", wSecretNote: "The value goes straight into the file: not into the session, not into the page log. A backup of the file is kept.",
+      wSecretDone: "written {at} · {a} · {n} chars · {id}", wSecretFail: "not written: {e}",
+      wAct_added: "added", wAct_replaced: "replaced", wAct_created: "file created",
+      wSecretSent: "Written. The session {s} was told it is done, without the value", wSecretSaved: "Written. The session was not told: tell it yourself",
+      wCmdTitle: "Command", wIn: "in", wRun: "Run…", wRunAgain: "Run again…", wStop: "Stop", wNoOutput: "(no output)",
+      wRunning: "running since {at}", wRunDone: "finished {at} · exit {code} · {s}s",
+      wConfirm: "Run this command?", wFolder: "Folder", wCommand: "Command", wWhat: "What it does", wExpect: "What to expect",
+      wTimeout: "Stops after {s} s", wReportStatus: "the session gets only the exit code, not the output", wCancel: "Cancel", wRunOk: "Run",
       done: "Question settled", doneTip: "The page is temporary: mark it done, and it is deleted in {d} days. Until then it can be taken back",
       reopen: "Take back", doneBar: "Question settled {when}. The page will be deleted after {exp}.",
       leftSide: "Left sidebar", rightSide: "Right sidebar", collapse: "Collapse or expand",
@@ -92,6 +101,15 @@
       side: "рядом", overlay: "наложение", flip: "переключение", diff: "разница", flipKey: "⇄ следующая картинка (Пробел)",
       publish: "Опубликовать", publishTip: "Попросить сессию опубликовать статичную копию страницы как Artifact: ссылка для показа, без обратной связи",
       publishMsg: "Опубликуй эту страницу как Artifact для показа: статичная копия, без обратной связи.",
+      wSecretTitle: "Секрет", wFile: "файл", wWrites: "запишет", wFileWhole: "весь файл", wShow: "Показать / скрыть",
+      wSecretPh: "Вставь значение", wSecretGo: "Записать", wSecretNote: "Значение уходит прямо в файл: не в сессию и не в журнал страницы. Бэкап файла сохраняется.",
+      wSecretDone: "записано {at} · {a} · {n} симв. · {id}", wSecretFail: "не записано: {e}",
+      wAct_added: "добавлено", wAct_replaced: "заменено", wAct_created: "файл создан",
+      wSecretSent: "Записано. Сессия {s} узнала, что готово, без значения", wSecretSaved: "Записано. Сессия не узнала: скажи ей сам",
+      wCmdTitle: "Команда", wIn: "в папке", wRun: "Выполнить…", wRunAgain: "Выполнить ещё раз…", wStop: "Остановить", wNoOutput: "(вывода нет)",
+      wRunning: "выполняется с {at}", wRunDone: "завершилась {at} · код {code} · {s} с",
+      wConfirm: "Выполнить команду?", wFolder: "Папка", wCommand: "Команда", wWhat: "Что делает", wExpect: "Чего ждать",
+      wTimeout: "Остановится через {s} с", wReportStatus: "сессия получит только код выхода, без вывода", wCancel: "Отмена", wRunOk: "Выполнить",
       done: "Вопрос решён", doneTip: "Страница временная: отметь, что вопрос решён, и через {d} дн. она удалится. До этого её можно вернуть",
       reopen: "Вернуть", doneBar: "Вопрос решён {when}. Страница удалится после {exp}.",
       leftSide: "Левая панель", rightSide: "Правая панель", collapse: "Свернуть или развернуть",
@@ -271,7 +289,7 @@
   }
   function plain(el) {
     const c = el.cloneNode(true);
-    c.querySelectorAll(".tools, .tools-cell, .anno, .cmk, .vd, .fnref, .anno-row, .cmp-bar").forEach((x) => x.remove());
+    c.querySelectorAll(".tools, .tools-cell, .anno, .cmk, .vd, .fnref, .anno-row, .cmp-bar, .w-status, .w-out, .w-row, .w-note").forEach((x) => x.remove());
     c.querySelectorAll("p, div, li, h1, h2, h3, h4, figcaption, blockquote, pre, br").forEach((x) => x.append(" "));
     c.querySelectorAll("td, th").forEach((x, i, all) => { if (x.nextElementSibling) x.append(" | "); });
     if (el.tagName === "LI") c.querySelectorAll("ul, ol").forEach((x) => x.remove());
@@ -652,8 +670,99 @@
       return unit(d, key, "video", ctx, { src: b.src });
     },
     divider() { return h("hr", "divider"); },
+
+    // a secret goes from this field straight into a file by the service; the session only hears that it was written
+    secret(b, key, ctx) {
+      const d = h("div", "blk widget w-secret");
+      const fmt = b.format || "env";
+      const mask = "••••••";
+      const target = fmt === "env" ? `${b.export ? "export " : ""}${b.key}=${mask}`
+        : fmt === "json" ? `${b.key} = "${mask}"`
+          : fmt === "line" ? String(b.template || "").replace("{key}", b.key || "").replace("{value}", mask)
+            : t("wFileWhole");
+      const last = ((S.widgets || {}).secrets || {})[key];
+      let status = "";
+      if (last) status = last.action === "refused" || last.action === "failed"
+        ? `<span class="w-bad">${esc(t("wSecretFail", { e: last.error || last.action }))}</span>`
+        : `<span class="w-ok">✓ ${esc(t("wSecretDone", { at: (last.at || "").slice(11, 16), a: t("wAct_" + last.action) || last.action, n: last.length || "?", id: last.id }))}</span>`;
+      const multi = fmt === "file";
+      d.innerHTML = `<div class="w-head"><span class="w-ico">🔑</span><span class="w-title">${inline(b.title || t("wSecretTitle"))}</span></div>` +
+        (b.md ? `<div class="md w-md">${mdSimple(b.md)}</div>` : "") +
+        `<div class="w-kv"><span>${esc(t("wFile"))}</span><code>${esc(b.path || "?")}</code><span>${esc(t("wWrites"))}</span><code>${esc(target)}</code></div>` +
+        `<div class="w-row">${multi ? `<textarea class="w-in w-in-multi" rows="3" spellcheck="false" autocomplete="off"></textarea>` : `<input class="w-in" type="password" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore>`}` +
+        `${multi ? "" : `<button type="button" class="w-eye" title="${esc(t("wShow"))}">👁</button>`}<button type="button" class="btn btn-primary w-go">${esc(t("wSecretGo"))}</button></div>` +
+        `<div class="w-status">${status}</div><div class="cap w-note">${esc(t("wSecretNote"))}</div>`;
+      const inp = $(".w-in", d);
+      inp.placeholder = t("wSecretPh");
+      if (SECRET_DRAFT.has(key)) inp.value = SECRET_DRAFT.get(key);
+      inp.addEventListener("input", () => { if (inp.value) SECRET_DRAFT.set(key, inp.value); else SECRET_DRAFT.delete(key); });
+      const eye = $(".w-eye", d);
+      if (eye) eye.addEventListener("click", () => { inp.type = inp.type === "password" ? "text" : "password"; });
+      const go = async () => {
+        const value = inp.value.trim();
+        if (!value) return;
+        const btn = $(".w-go", d);
+        btn.disabled = true;
+        try {
+          const res = await post({ kind: "secret", block: key, value, sig: pick(b, ["path", "format", "key", "template", "export", "create"]) });
+          inp.value = ""; SECRET_DRAFT.delete(key);
+          toast(res.delivered ? t("wSecretSent", { s: res.session }) : t("wSecretSaved"), null, null, res.delivered ? "" : "warn");
+          await refresh(true);
+        } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
+        btn.disabled = false;
+      };
+      $(".w-go", d).addEventListener("click", go);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !multi) { e.preventDefault(); go(); } });
+      return unit(d, key, "secret", ctx);
+    },
+
+    // a command the user reads in a dialog and runs; the output streams in, the session gets the result
+    command(b, key, ctx) {
+      const d = h("div", "blk widget w-cmd");
+      const run = ((S.widgets || {}).runs || {})[key];
+      let status = "";
+      if (run) status = run.running ? `<span class="w-run">● ${esc(t("wRunning", { at: (run.started || "").slice(11, 16) }))}</span> <button type="button" class="linkbtn w-stop">${esc(t("wStop"))}</button>`
+        : `<span class="${run.exit === 0 ? "w-ok" : "w-bad"}">${esc(t("wRunDone", { at: (run.ended || "").slice(11, 16), code: run.exit, s: run.seconds }))}${run.stopped ? " · " + esc(run.stopped) : ""}</span>`;
+      d.innerHTML = `<div class="w-head"><span class="w-ico">▶</span><span class="w-title">${inline(b.title || t("wCmdTitle"))}</span></div>` +
+        (b.md ? `<div class="md w-md">${mdSimple(b.md)}</div>` : "") +
+        `<div class="w-cwd">${esc(t("wIn"))} <code>${esc(b.cwd || "?")}</code></div><pre class="w-code"><code>${esc(b.command || "")}</code></pre>` +
+        `<div class="w-row"><button type="button" class="btn btn-primary w-go"${run && run.running ? " disabled" : ""}>${esc(t(run ? "wRunAgain" : "wRun"))}</button><span class="w-status">${status}</span></div>` +
+        (run && run.tail != null ? `<pre class="w-out">${esc(run.tail || t("wNoOutput"))}</pre>` : "");
+      const out = $(".w-out", d);
+      if (out) requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      $(".w-go", d).addEventListener("click", () => confirmRun(b, key));
+      const stop = $(".w-stop", d);
+      if (stop) stop.addEventListener("click", async () => {
+        try { await post({ kind: "run-stop", block: key }); } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
+      });
+      return unit(d, key, "command", ctx);
+    },
   };
   R.text = R.md; R.story = R.md;
+  const SECRET_DRAFT = new Map();  // typed secrets survive re-renders in memory only: never in storage
+  const pick = (o, ks) => Object.fromEntries(ks.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  function confirmRun(b, key) {
+    const m = h("div", "w-modal");
+    m.innerHTML = `<div class="w-dlg" role="dialog" aria-modal="true"><div class="w-dlg-title">${esc(t("wConfirm"))}</div>` +
+      `<div class="w-dlg-k">${esc(t("wFolder"))}</div><pre class="w-code"><code>${esc(b.cwd || "")}</code></pre>` +
+      `<div class="w-dlg-k">${esc(t("wCommand"))}</div><pre class="w-code"><code>${esc(b.command || "")}</code></pre>` +
+      (b.md ? `<div class="w-dlg-k">${esc(t("wWhat"))}</div><div class="md">${mdSimple(b.md)}</div>` : "") +
+      (b.expect ? `<div class="w-dlg-k">${esc(t("wExpect"))}</div><div class="md">${mdSimple(b.expect)}</div>` : "") +
+      `<div class="cap">${esc(t("wTimeout", { s: b.timeout || 600 }))}${b.report === "status" ? " · " + esc(t("wReportStatus")) : ""}</div>` +
+      `<div class="w-dlg-btns"><button type="button" class="btn w-cancel">${esc(t("wCancel"))}</button><button type="button" class="btn btn-primary w-ok-btn">${esc(t("wRunOk"))}</button></div></div>`;
+    const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    m.addEventListener("click", (e) => { if (e.target === m) close(); });
+    $(".w-cancel", m).addEventListener("click", close);
+    $(".w-ok-btn", m).addEventListener("click", async () => {
+      close();
+      try { await post({ kind: "run", block: key, sig: pick(b, ["cwd", "command", "timeout"]) }); await refresh(true); }
+      catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
+    });
+    document.body.appendChild(m);
+    $(".w-cancel", m).focus();
+  }
 
   function vlist(items, key, ctx) {
     const ul = h("ul", "vlist");
@@ -1218,7 +1327,7 @@
       const bits = [user ? t("you") : multi && r.by ? r.by : t("session"), (r.at || "").slice(11, 16), r.id];
       if (user && multi && (r.to_sessions || []).length) bits.push(`→ ${r.to_sessions.join(", ")}`);
       if (r.to) bits.push(`→ ${[].concat(r.to).join(", ")}`);
-      if (user) bits.push(r.delivered === false ? `${t("notDelivered")}${r.reason ? ": " + r.reason : ""}` : answered.has(r.id) ? t("cmDone") : t("cmWait"));
+      if (user && !["secret", "run"].includes(r.kind)) bits.push(r.delivered === false ? `${t("notDelivered")}${r.reason ? ": " + r.reason : ""}` : answered.has(r.id) ? t("cmDone") : t("cmWait"));
       let where = "";
       if (r.anchor) where = ` · <a data-go="${esc(r.anchor)}">${esc(t("under", { t: anchorLabel(r.anchor) }))}</a>`;
       d.innerHTML = `<div class="msg-meta">${bits.map(esc).join(" · ")}${where}</div>` +
@@ -1264,7 +1373,7 @@
     } else if (target && ok) { s.innerHTML = `${dot}${esc(t("sesOk", { s: target.name }))}`; s.title = t("sesOkTip"); s.dataset.k = ""; }
     else { s.innerHTML = `${dot}${esc(target && !target.alive ? t("sesGone", { s: target.name }) : t("sesBad"))}`; s.dataset.k = ""; }
     const answered = new Set(S.answered || []);
-    const open = (S.log || []).filter((r) => r.role === "user" && r.kind !== "verdict" && !answered.has(r.id)).length;
+    const open = (S.log || []).filter((r) => r.role === "user" && !["verdict", "secret", "run"].includes(r.kind) && !answered.has(r.id)).length;
     const o = $("#st-open");
     o.textContent = open ? t("open", { n: open }) : "";
     o.title = t("openTip");

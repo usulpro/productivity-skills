@@ -23,6 +23,8 @@ lives at http://127.0.0.1:<port>/<slug>?k=<key>: the link is the access.
   viz.py reopen <page>                       take a page back from "done"
   viz.py prune [--dry-run]                   delete expired pages now (the service does it hourly)
   viz.py export <page> [--out F]             self-contained HTML copy for sharing (no feedback channel)
+  viz.py secrets [log | rollback sN [--force]]   writes of secret blocks: where, backups; undo one
+  viz.py runs [--last N]                     commands the user ran from command blocks
   viz.py stop                                stop the service of this profile
 
 Pages are temporary: one question. A page marked done is deleted $VIZ_DONE_DAYS
@@ -66,7 +68,8 @@ SLUG_RE = r"[a-z0-9][a-z0-9-]{0,63}"
 
 BLOCK_TYPES = {"md", "text", "story", "section", "callout", "aside", "quote", "list", "kv", "table", "code",
                "image", "gallery", "compare", "progress", "timeline", "cards", "stats", "columns", "toc",
-               "footnotes", "html", "audio", "video", "divider"}
+               "footnotes", "html", "audio", "video", "divider", "secret", "command"}
+EVENT_KINDS = ("verdict", "secret", "run")  # user records that need no answer
 
 
 # ---------- small helpers ----------
@@ -472,6 +475,441 @@ def deliver(d, targets, text, ids):
     return out
 
 
+def find_block(page, bid):
+    """A block anywhere on the page (sections, columns), by id."""
+    def walk(blocks):
+        for b in blocks or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("id") == bid:
+                return b
+            found = walk(b.get("blocks"))
+            for col in (b.get("columns") or []) if b.get("type") == "columns" else []:
+                found = found or walk(col)
+            if found:
+                return found
+        return None
+    for area in ("left", "main", "right"):
+        b = walk(page.get(area))
+        if b:
+            return b
+    return None
+
+
+# ---------- widget: secret → file, without passing through the session ----------
+SECRETS_LOG, RUNS_LOG = HOME / "secrets-log.jsonl", HOME / "runs-log.jsonl"
+BACKUPS = HOME / "backups"
+BACKUP_DAYS = float(os.environ.get("VIZ_BACKUP_DAYS") or 30)
+SECRET_FORMATS = ("env", "json", "line", "file")
+SECRET_SIG = ("path", "format", "key", "template", "export", "create")
+COMMAND_SIG = ("cwd", "command", "timeout")
+ENV_KEY = r"[A-Za-z_][A-Za-z0-9_]*"
+SAFE_BARE = re.compile(r"[A-Za-z0-9_\-.:/+=@,~%^]+")
+
+
+class SecretError(Exception):
+    """A refusal or failure, worded so it never contains the value."""
+
+
+def sha(b):
+    import hashlib
+    return hashlib.sha256(b).hexdigest()[:16]
+
+
+def secret_spec(b):
+    """Validated settings of a secret block; raises SecretError with a reason the page can show."""
+    path = os.path.expanduser(str(b.get("path") or ""))
+    if not os.path.isabs(path):
+        raise SecretError("path must be absolute")
+    fmt = b.get("format") or "env"
+    if fmt not in SECRET_FORMATS:
+        raise SecretError(f"format must be one of {', '.join(SECRET_FORMATS)}")
+    key = str(b.get("key") or "")
+    if fmt == "env" and not re.fullmatch(ENV_KEY, key):
+        raise SecretError("env needs key: a variable name")
+    if fmt == "json" and not key:
+        raise SecretError("json needs key: a dotted path, e.g. auth.token")
+    tpl = str(b.get("template") or "")
+    if fmt == "line" and tpl.count("{value}") != 1:
+        raise SecretError("line needs template with {value} once")
+    return {"path": path, "format": fmt, "key": key, "template": tpl, "export": bool(b.get("export")),
+            "create": b.get("create", True) is not False}
+
+
+def env_unquote(raw):
+    """The value of `KEY=<raw>`: a quoted value up to its closing quote (a comment may follow), else up to ` #`."""
+    raw = raw.strip()
+    q = raw[:1]
+    if q in ("'", '"'):
+        i = 1
+        while i < len(raw):
+            if raw[i] == "\\" and q == '"':
+                i += 2
+                continue
+            if raw[i] == q:
+                inner = raw[1:i]
+                return inner if q == "'" else re.sub(r'\\([\\"$`])', r"\1", inner)
+            i += 1
+    return re.split(r"\s+#", raw, 1)[0].strip()
+
+
+def env_parse(text):
+    """The effective value of every variable: the last assignment wins, as in shells and most dotenv loaders."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*(?:export\s+)?(" + ENV_KEY + r")\s*=(.*)$", line)
+        if m:
+            out[m.group(1)] = env_unquote(m.group(2))
+    return out
+
+
+def env_quote(value, style=None):
+    if style is None and SAFE_BARE.fullmatch(value):
+        return value
+    if style != '"' and "'" not in value:
+        return f"'{value}'"
+    return '"' + re.sub(r'([\\"$`])', r"\\\1", value) + '"'
+
+
+def split_env_value(rest):
+    """`  "v" # note` → (quote style, trailing comment) of an existing assignment."""
+    s = rest.lstrip()
+    if s[:1] in ("'", '"'):
+        q = s[0]
+        i, n = 1, len(s)
+        while i < n:
+            if s[i] == "\\" and q == '"':
+                i += 2
+                continue
+            if s[i] == q:
+                break
+            i += 1
+        return q, s[i + 1:] if re.match(r"\s+#", s[i + 1:]) else ""
+    m = re.search(r"\s+#.*$", s)
+    return None, m.group(0) if m else ""
+
+
+def render_env(text, spec, value):
+    key, lines, hit = spec["key"], text.splitlines(keepends=True), False
+    for i, line in enumerate(lines):
+        m = re.match(r"(\s*)(export\s+)?(" + re.escape(key) + r")(\s*=)(.*?)(\r?\n)?$", line, re.S)
+        if not m:
+            continue
+        hit = True
+        style, comment = split_env_value(m.group(5))
+        lines[i] = f"{m.group(1)}{m.group(2) or ''}{key}{m.group(4)}{env_quote(value, style)}{comment}{m.group(6) or ''}"
+    if hit:
+        return "".join(lines), "replaced"
+    sep = "" if not text or text.endswith("\n") else "\n"
+    return f"{text}{sep}{'export ' if spec['export'] else ''}{key}={env_quote(value)}\n", "added"
+
+
+def render_json(text, spec, value):
+    try:
+        data = json.loads(text) if text.strip() else {}
+    except json.JSONDecodeError:
+        raise SecretError("the file is not plain JSON (comments or a syntax error): not touched")
+    if not isinstance(data, dict):
+        raise SecretError("the JSON file is not an object")
+    node, parts = data, spec["key"].split(".")
+    for p in parts[:-1]:
+        nxt = node.setdefault(p, {})
+        if not isinstance(nxt, dict):
+            raise SecretError(f"{p} in the JSON file is not an object")
+        node = nxt
+    action = "replaced" if parts[-1] in node else "added"
+    node[parts[-1]] = value
+    m = re.search(r"\n([ \t]+)\S", text)
+    indent = m.group(1) if m else "  "
+    out = json.dumps(data, ensure_ascii=False, indent=indent if "\t" in indent else len(indent))
+    return out + ("\n" if text.endswith("\n") or not text else ""), action
+
+
+def line_value(tpl, value):
+    i = tpl.index("{value}")
+    before = tpl[:i]
+    if before.endswith('"'):
+        return re.sub(r'([\\"$`])', r"\\\1", value)
+    if before.endswith("'") and "'" in value:
+        raise SecretError("the value has ' and the template wraps it in '…'")
+    return value
+
+
+def render_line(text, spec, value):
+    tpl = spec["template"].replace("{key}", spec["key"])
+    new = tpl.replace("{value}", line_value(tpl, value))
+    prefix = tpl[: tpl.index("{value}")].strip()
+    lines, hit = text.splitlines(keepends=True), False
+    for i, line in enumerate(lines):
+        if prefix and line.strip().startswith(prefix):
+            hit = True
+            lines[i] = re.match(r"\s*", line).group(0) + new + ("\n" if line.endswith("\n") else "")
+    if hit:
+        return "".join(lines), "replaced"
+    sep = "" if not text or text.endswith("\n") else "\n"
+    return f"{text}{sep}{new}\n", "added"
+
+
+def verify_secret(before, after, spec, value):
+    """The value sits where it should, and everything else in the file is as it was."""
+    fmt = spec["format"]
+    if fmt == "env":
+        a, b = env_parse(before), env_parse(after)
+        return b.get(spec["key"]) == value and {k: v for k, v in a.items() if k != spec["key"]} == \
+            {k: v for k, v in b.items() if k != spec["key"]}
+    if fmt == "json":
+        new = json.loads(after)
+        old = json.loads(before) if before.strip() else {}
+        node = new
+        for p in spec["key"].split("."):
+            node = node.get(p) if isinstance(node, dict) else None
+        expect = old
+        parts = spec["key"].split(".")
+        cur = expect
+        for p in parts[:-1]:
+            cur = cur.setdefault(p, {})
+        cur[parts[-1]] = value
+        return node == value and new == expect
+    if fmt == "line":
+        tpl = spec["template"].replace("{key}", spec["key"])
+        line = tpl.replace("{value}", line_value(tpl, value))
+        prefix = tpl[: tpl.index("{value}")].strip()
+        keep = lambda t: [x for x in t.splitlines() if not (prefix and x.strip().startswith(prefix))]
+        return any(x.strip() == line.strip() for x in after.splitlines()) and keep(before) == keep(after)
+    return after in (value, value + "\n")
+
+
+def atomic_write(path, data, mode):
+    d = os.path.dirname(path)
+    tmp = os.path.join(d, f".{os.path.basename(path)}.viz-{secrets.token_hex(4)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    dfd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def journal(path, rec):
+    with flock(HOME / ".journal.lock"):
+        n = sum(1 for _ in open(path)) + 1 if path.exists() else 1
+        rec = {"id": f"{'s' if path == SECRETS_LOG else 'r'}{n}", "at": now(), **rec}
+        with open(path, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return rec
+
+
+def write_secret(spec, value, ctx):
+    """Put value into spec's file: lock, back up, change only the target, write atomically, verify, journal.
+    On any failure the file is left (or put back) as it was."""
+    if not value:
+        raise SecretError("empty value")
+    if "\x00" in value or (spec["format"] != "file" and ("\n" in value or "\r" in value)):
+        raise SecretError("the value has line breaks; only the file format takes several lines")
+    path = os.path.realpath(spec["path"])  # a symlink stays a symlink: its target is written
+    if os.path.isdir(path):
+        raise SecretError("the path is a folder")
+    if not os.path.isdir(os.path.dirname(path)):
+        raise SecretError("the folder of the file does not exist")
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    render = {"env": render_env, "json": render_json, "line": render_line}.get(spec["format"])
+    with flock(HOME / f".secret-{sha(path.encode())}.lock"):
+        for attempt in range(3):
+            exists = os.path.exists(path)
+            if not exists and not spec["create"]:
+                raise SecretError("the file does not exist and the block does not allow creating it")
+            before_b = open(path, "rb").read() if exists else b""
+            try:
+                before = before_b.decode("utf-8")
+            except UnicodeDecodeError:
+                raise SecretError("the file is not UTF-8 text: not touched")
+            mode = os.stat(path).st_mode & 0o7777 if exists else 0o600
+            if render:
+                after, action = render(before, spec, value)
+            else:
+                after, action = value + ("" if value.endswith("\n") else "\n"), "replaced" if exists else "added"
+            if not exists:
+                action = "created"
+            after_b = after.encode("utf-8")
+            backup = None
+            if exists:
+                backup = BACKUPS / f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}-{os.path.basename(path)}"
+                fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(before_b)
+            # someone else wrote the file meanwhile (an editor, another tool): start over from its new content
+            if (open(path, "rb").read() if os.path.exists(path) else b"") != before_b:
+                if backup:
+                    backup.unlink(missing_ok=True)
+                continue
+            atomic_write(path, after_b, mode)
+            check = open(path, "rb").read()
+            ok = check == after_b and verify_secret(before, check.decode("utf-8"), spec, value)
+            if not ok:
+                if exists:
+                    atomic_write(path, before_b, mode)
+                else:
+                    os.unlink(path)
+                journal(SECRETS_LOG, {**ctx, "path": path, "format": spec["format"], "key": spec["key"], "action": "failed",
+                                      "backup": str(backup) if backup else None, "sha_before": sha(before_b)})
+                raise SecretError("verification failed after writing: the file was put back as it was")
+            return journal(SECRETS_LOG, {**ctx, "path": path, "link": spec["path"] if spec["path"] != path else None,
+                                         "format": spec["format"], "key": spec["key"], "action": action,
+                                         "backup": str(backup) if backup else None, "sha_before": sha(before_b) if exists else None,
+                                         "sha_after": sha(after_b), "length": len(value), "verified": True})
+        raise SecretError("the file kept changing while writing: try again")
+
+
+def rollback_secret(rid, force=False):
+    recs = {r["id"]: r for r in read_jsonl(SECRETS_LOG)}
+    r = recs.get(rid)
+    if not r or r.get("action") not in ("added", "replaced", "created"):
+        sys.exit(f"no write {rid!r} to roll back (viz.py secrets log)")
+    path = r["path"]
+    cur = open(path, "rb").read() if os.path.exists(path) else None
+    if cur is not None and sha(cur) != r.get("sha_after") and not force:
+        sys.exit(f"{path} changed after {rid}: rolling back would lose those changes. --force to do it anyway")
+    with flock(HOME / f".secret-{sha(path.encode())}.lock"):
+        if r["action"] == "created":
+            if cur is not None:
+                bk = BACKUPS / f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-rollback-{os.path.basename(path)}"
+                fd = os.open(bk, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(cur)
+                os.unlink(path)
+        else:
+            if not r.get("backup") or not os.path.exists(r["backup"]):
+                sys.exit(f"the backup of {rid} is gone (backups are kept {BACKUP_DAYS:g} days)")
+            mode = os.stat(path).st_mode & 0o7777 if cur is not None else 0o600
+            atomic_write(path, open(r["backup"], "rb").read(), mode)
+    rec = journal(SECRETS_LOG, {"path": path, "format": r.get("format"), "key": r.get("key"), "action": "rollback", "of": rid,
+                                "session": session_label(session_id()) if session_id() else "terminal"})
+    print(f"{rec['id']}: {path} is back to its state before {rid}")
+
+
+# ---------- widget: a command the user runs after reading it ----------
+RUNNING = {}  # (slug, block id) -> Popen
+
+
+def command_spec(b):
+    cwd = os.path.expanduser(str(b.get("cwd") or ""))
+    if not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        raise SecretError("cwd must be an existing absolute folder")
+    if not str(b.get("command") or "").strip():
+        raise SecretError("no command")
+    return {"cwd": cwd, "command": str(b["command"]), "timeout": float(b.get("timeout") or 600),
+            "report": "status" if b.get("report") == "status" else "tail"}
+
+
+def runs_dir(d):
+    return d / "runs"
+
+
+def last_run(d, bid):
+    best = None
+    for f in runs_dir(d).glob(f"{bid}--*.json") if runs_dir(d).is_dir() else []:
+        r = read_json(f, {}) or {}
+        if not best or r.get("started", "") > best.get("started", ""):
+            best = r
+    if best:
+        try:
+            out = Path(best["output"]).read_text(errors="replace")
+        except OSError:
+            out = ""
+        best = {**best, "tail": out[-20000:], "running": (d.name, bid) in RUNNING}
+    return best
+
+
+def start_run(d, slug, bid, spec, ctx, on_done):
+    if (slug, bid) in RUNNING:
+        raise SecretError("this command is already running")
+    runs_dir(d).mkdir(exist_ok=True)
+    rid = f"{bid}--{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    out_path = runs_dir(d) / f"{rid}.log"
+    meta_path = runs_dir(d) / f"{rid}.json"
+    env = {k: v for k, v in os.environ.items() if k != "VIZ_HOME"}
+    with open(out_path, "wb") as out:
+        proc = subprocess.Popen(["/bin/bash", "-c", spec["command"]], cwd=spec["cwd"], env=env, stdin=subprocess.DEVNULL,
+                                stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    rec = {"run": rid, "block": bid, "cwd": spec["cwd"], "command": spec["command"], "started": now(), "pid": proc.pid,
+           "output": str(out_path)}
+    write_json(meta_path, rec)
+    RUNNING[(slug, bid)] = proc
+
+    def wait():
+        t0 = time.time()
+        try:
+            code = proc.wait(timeout=spec["timeout"])
+            why = None
+        except subprocess.TimeoutExpired:
+            stop_proc(proc)
+            code, why = proc.wait(), f"timeout {spec['timeout']:g}s"
+        r = read_json(meta_path, {}) or rec
+        why = r.get("stopped_by") or why
+        r.update(ended=now(), exit=code, seconds=round(time.time() - t0, 1), **({"stopped": why} if why else {}))
+        write_json(meta_path, r)
+        RUNNING.pop((slug, bid), None)
+        j = journal(RUNS_LOG, {**ctx, "cwd": spec["cwd"], "command": spec["command"], "exit": code, "seconds": r["seconds"],
+                               "stopped": why, "output": str(out_path)})
+        on_done(r, j)
+    threading.Thread(target=wait, daemon=True).start()
+    return rec
+
+
+def stop_proc(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def widgets_state(d, page):
+    """What the page shows next to its secret and command blocks: last write, last run with its output."""
+    sec, runs = {}, {}
+    ids = set()
+
+    def walk(blocks):
+        for b in blocks or []:
+            if isinstance(b, dict):
+                if b.get("type") in ("secret", "command") and b.get("id"):
+                    ids.add((b["type"], b["id"]))
+                walk(b.get("blocks"))
+                for col in (b.get("columns") or []) if b.get("type") == "columns" else []:
+                    walk(col)
+    for area in ("left", "main", "right"):
+        walk((page or {}).get(area))
+    if not ids:
+        return {}
+    log = [r for r in read_jsonl(SECRETS_LOG) if r.get("page") == d.name]
+    for kind, bid in ids:
+        if kind == "secret":
+            last = [r for r in log if r.get("block") == bid]
+            if last:
+                r = last[-1]
+                sec[bid] = {k: r.get(k) for k in ("id", "at", "action", "length", "verified", "error")}
+        else:
+            r = last_run(d, bid)
+            if r:
+                runs[bid] = {k: r.get(k) for k in ("run", "started", "ended", "exit", "seconds", "stopped", "tail", "running", "command", "cwd")}
+    return {"secrets": sec, "runs": runs}
+
+
 # ---------- lifecycle: pages are temporary ----------
 def last_activity(d):
     return max(mtime_ns(d / "page.json"), mtime_ns(d / "log.jsonl"), mtime_ns(d / "meta.json"), mtime_ns(d)) / 1e9
@@ -518,6 +956,11 @@ def prune(dry=False):
             gone.append(f"session:{f.stem[:8]}")
             if not dry:
                 f.unlink(missing_ok=True)
+    for f in BACKUPS.glob("*") if BACKUPS.is_dir() else []:  # the journal keeps the record, the old content goes
+        if t - mtime_ns(f) / 1e9 > BACKUP_DAYS * 86400:
+            gone.append(f"backup:{f.name}")
+            if not dry:
+                f.unlink(missing_ok=True)
     legacy = HOME / "servers"  # per-session servers of older versions
     for f in legacy.glob("*.json") if legacy.is_dir() else []:
         if not pid_alive((read_json(f, {}) or {}).get("pid")):
@@ -539,7 +982,8 @@ def page_error(d):
 
 
 def version_of(d):
-    return max(mtime_ns(d / "page.json"), mtime_ns(d / "log.jsonl"), mtime_ns(d / "meta.json"), mtime_ns(d / "delivery.json"))
+    runs = max((mtime_ns(f) for f in runs_dir(d).glob("*")), default=0) if runs_dir(d).is_dir() else 0
+    return max(mtime_ns(d / "page.json"), mtime_ns(d / "log.jsonl"), mtime_ns(d / "meta.json"), mtime_ns(d / "delivery.json"), runs)
 
 
 def state(slug):
@@ -560,6 +1004,7 @@ def state(slug):
         "exists": d.is_dir(),
         "page": read_json(d / "page.json"),
         "page_error": page_error(d),
+        "widgets": widgets_state(d, read_json(d / "page.json")),
         "verdicts_pending": len(pending_verdicts(d)[1]),
         "meta": {**pub, "expires": fmt_ts(expires_at(d, meta)), "done_days": DONE_DAYS},
         "sessions": sessions,
@@ -664,6 +1109,75 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, p.read_bytes(), mimetypes.guess_type(str(p))[0] or "application/octet-stream")
         return self.send(404, {})
 
+    def widget(self, d, slug, title, url, meta, kind, body):
+        """Secret and command blocks. Their settings come from page.json, never from the browser; the browser
+        sends what it showed (sig), and a block changed since then is refused, so what runs is what the user read."""
+        page = read_json(d / "page.json", {}) or {}
+        bid = str(body.get("block") or "")
+        b = find_block(page, bid)
+        want = "secret" if kind == "secret" else "command"
+        if not b or b.get("type") != want:
+            return self.send(404, {"error": f"no {want} block {bid!r} on the page"})
+        keys = SECRET_SIG if want == "secret" else COMMAND_SIG
+        shown = body.get("sig") or {}
+        if kind != "run-stop" and any(shown.get(k) != b.get(k) for k in keys):
+            return self.send(409, {"error": "the block changed after the page showed it: reload and check it again"})
+        targets = targets_for(meta, None)
+        ctx = {"page": slug, "block": bid, "by": "user", "sessions": [session_label(s) for s in targets]}
+        head = f'[viz:{slug}] '
+        ref = f'the viz page "{title}" — {url}'
+        try:
+            if kind == "secret":
+                spec = secret_spec(b)
+                rec = write_secret(spec, str(body.get("value") or "").strip(), ctx)
+                where = f"`{rec['path']}`" + (f" (via the link `{rec['link']}`)" if rec.get("link") else "")
+                target = {"env": f"variable `{spec['key']}`", "json": f"key `{spec['key']}`",
+                          "line": "the template line", "file": "the whole file"}[spec["format"]]
+                text = "\n".join([
+                    f"{head}The user entered the secret of block `{bid}` on {ref}.",
+                    f"Written to {where}, {target}: {rec['action']}, {rec['length']} characters, verified.",
+                    f"Journal entry {rec['id']}" + (f", backup of the previous file: {rec['backup']}" if rec.get("backup") else "") + ".",
+                    "The value never passed through this session. Don't print, echo or copy it; use it from the file.",
+                    f"Roll back if asked: `{SELF} secrets rollback {rec['id']}`."])
+                log = append_log(d, {"role": "user", "kind": "secret", "anchor": bid,
+                                     "text": f"secret → {rec['path']} ({target}, {rec['action']}, {rec['length']} chars), {rec['id']}"})
+                return self.send(200, {**deliver(d, targets, text, [log["id"]]), "write": {k: rec.get(k) for k in ("id", "action", "length", "at")}})
+            if kind == "run":
+                spec = command_spec(b)
+
+                def done(r, j):
+                    try:
+                        out = Path(r["output"]).read_text(errors="replace")
+                    except OSError:
+                        out = ""
+                    status = f"exit {r['exit']}" + (f", stopped: {r['stopped']}" if r.get("stopped") else "") + f", {r['seconds']}s"
+                    lines = [f"{head}The command of block `{bid}` on {ref}, run by the user, finished: {status}.",
+                             f"Folder: `{spec['cwd']}`", f"Command: `{clip(spec['command'], 600)}`", f"Journal entry {j['id']}, full output: {r['output']}"]
+                    if spec["report"] == "tail":
+                        tail = "\n".join(out.splitlines()[-40:])[-4000:]
+                        lines += ["Last lines of the output:", "```", tail or "(no output)", "```"]
+                    else:
+                        lines.append("The output is not included (report: status); read the file only if the task needs it.")
+                    lg = append_log(d, {"role": "user", "kind": "run", "anchor": bid, "text": f"ran `{clip(spec['command'], 200)}`: {status}"})
+                    deliver(d, targets_for(read_json(d / "meta.json", {}) or {}, None), "\n".join(lines), [lg["id"]])
+                rec = start_run(d, slug, bid, spec, ctx, done)
+                return self.send(200, {"started": rec["run"]})
+            proc = RUNNING.get((slug, bid))
+            if not proc:
+                return self.send(400, {"error": "not running"})
+            for f in runs_dir(d).glob(f"{bid}--*.json"):
+                r = read_json(f, {}) or {}
+                if r.get("pid") == proc.pid:
+                    write_json(f, {**r, "stopped_by": "the user pressed Stop"})
+            threading.Thread(target=stop_proc, args=(proc,), daemon=True).start()
+            return self.send(200, {"stopping": True})
+        except SecretError as e:
+            if kind == "secret":
+                journal(SECRETS_LOG, {**ctx, "path": str(b.get("path")), "key": b.get("key"), "action": "refused", "error": str(e)})
+            return self.send(400, {"error": str(e)})
+        except Exception as e:  # never echo the request: it may hold the value
+            return self.send(500, {"error": f"{type(e).__name__}: {str(e)[:200]}"})
+
     def do_POST(self):
         if not self.host_ok():
             return self.send(403, {"error": "bad host"})
@@ -693,6 +1207,8 @@ class Handler(BaseHTTPRequestHandler):
             # the user closes the question from the page (or takes it back): saved, no session is interrupted
             set_done(d, kind == "done", "user")
             return self.send(200, {"saved": True})
+        if kind in ("secret", "run", "run-stop"):
+            return self.widget(d, slug, title, url, meta, kind, body)
         if kind == "verdict":
             # ✓ / ✕ on an element: saved now, told to the session with the next message (or "send verdicts")
             v = body.get("verdict")
@@ -926,7 +1442,7 @@ def cmd_open(a):
         print("note: " + n)
     log = read_jsonl(d / "log.jsonl")
     done = answered_ids(log)
-    open_ = [r for r in log if r.get("role") == "user" and r.get("kind") != "verdict" and r["id"] not in done]
+    open_ = [r for r in log if r.get("role") == "user" and r.get("kind") not in EVENT_KINDS and r["id"] not in done]
     print(f"messages: {len(log)}, unanswered: {len(open_)}" + (f" ({SELF} log {slug} --open)" if open_ else ""))
 
 
@@ -968,6 +1484,17 @@ def cmd_check(a):
                 warns.append(f"{where}: {t} has no id — attachments fall back to its position")
             if isinstance(b.get("src"), str) and b["src"].startswith("/") and not Path(b["src"]).exists():
                 problems.append(f"{where}: file not found {b['src']}")
+            try:
+                if t == "secret":
+                    secret_spec(b)
+                    if not b.get("id"):
+                        problems.append(f"{where}: secret needs an id")
+                if t == "command":
+                    command_spec(b)
+                    if not b.get("id"):
+                        problems.append(f"{where}: command needs an id")
+            except SecretError as e:
+                problems.append(f"{where}: {t}: {e}")
             for img in (b.get("images") or []):
                 if isinstance(img, dict) and str(img.get("src", "")).startswith("/") and not Path(img["src"]).exists():
                     problems.append(f"{where}: file not found {img['src']}")
@@ -1027,7 +1554,7 @@ def cmd_log(a):
     log = read_jsonl(d / "log.jsonl")
     done = answered_ids(log)
     if a.open:
-        log = [r for r in log if r.get("role") == "user" and r.get("kind") != "verdict" and r["id"] not in done]
+        log = [r for r in log if r.get("role") == "user" and r.get("kind") not in EVENT_KINDS and r["id"] not in done]
     for r in log[-a.last:]:
         who = r.get("role") if r.get("role") == "user" else f"agent:{r.get('by') or '?'}"
         tail = f" → {r['to']}" if r.get("to") else ""
@@ -1099,6 +1626,24 @@ def cmd_export(a):
     print(f"{out}  ({out.stat().st_size // 1024} KB)")
 
 
+def cmd_secrets(a):
+    if a.action == "rollback":
+        if not a.id:
+            sys.exit("which entry? viz.py secrets rollback sN")
+        return rollback_secret(a.id, a.force)
+    for r in read_jsonl(SECRETS_LOG)[-a.last:]:
+        extra = f" backup={r['backup']}" if r.get("backup") else ""
+        err = f" error={r['error']}" if r.get("error") else ""
+        print(f"{r['id']} {r.get('at', '')[:16]} {r.get('action'):9} {r.get('path')} [{r.get('format')}:{r.get('key') or ''}]"
+              f" page={r.get('page') or '-'}{' of=' + r['of'] if r.get('of') else ''}{extra}{err}")
+
+
+def cmd_runs(a):
+    for r in read_jsonl(RUNS_LOG)[-a.last:]:
+        print(f"{r['id']} {r.get('at', '')[:16]} exit={r.get('exit')} {r.get('seconds')}s page={r.get('page')} cwd={r.get('cwd')}"
+              f"{' stopped=' + r['stopped'] if r.get('stopped') else ''}\n    $ {clip(r.get('command'), 300)}\n    output: {r.get('output')}")
+
+
 def cmd_stop(_):
     rec = service_up()
     if not rec:
@@ -1128,6 +1673,9 @@ def main():
     s = sub.add_parser("reopen"); s.add_argument("page")
     s = sub.add_parser("prune"); s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("export"); s.add_argument("page"); s.add_argument("--out")
+    s = sub.add_parser("secrets"); s.add_argument("action", nargs="?", choices=["log", "rollback"], default="log"); s.add_argument("id", nargs="?")
+    s.add_argument("--force", action="store_true"); s.add_argument("--last", type=int, default=30)
+    s = sub.add_parser("runs"); s.add_argument("--last", type=int, default=20)
     sub.add_parser("stop")
     a = p.parse_args()
     if a.cmd == "service":
@@ -1136,7 +1684,7 @@ def main():
     register()
     {"doctor": cmd_doctor, "serve": cmd_doctor, "new": cmd_new, "open": cmd_open, "check": cmd_check, "url": cmd_url,
      "reply": cmd_reply, "note": cmd_note, "resolve": cmd_resolve, "log": cmd_log, "export": cmd_export, "done": cmd_done,
-     "reopen": cmd_reopen, "prune": cmd_prune, "stop": cmd_stop}[a.cmd](a)
+     "reopen": cmd_reopen, "prune": cmd_prune, "secrets": cmd_secrets, "runs": cmd_runs, "stop": cmd_stop}[a.cmd](a)
 
 
 if __name__ == "__main__":

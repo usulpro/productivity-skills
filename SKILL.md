@@ -175,6 +175,33 @@ your part of the work.
 - The service rereads files on every poll (every 1.5 s), so a restart is never
   needed for content.
 
+## Widgets: secrets and commands
+
+Two blocks for the moments when the user has to do something by hand. Put
+them anywhere on a page; a page can be just one of them. Format:
+[references/page-format.md](references/page-format.md), `secret` and `command`.
+
+- **`secret`.** Whenever you need a key, token or password from the user, show
+  a `secret` block instead of asking to paste it into the chat or edit a file
+  by hand. Say in the block where it goes and why: `path`, `format`, `key`,
+  `md`. The value goes from the field straight into the file; you get only a
+  message that it was written (file, key, length, journal id). Use the value
+  from the file; never print, echo, `cat` or copy it into the chat, a log or
+  a commit. To undo: `viz.py secrets rollback sN`; history:
+  `viz.py secrets log`.
+- **`command`.** When a command must run and you can't run it yourself (a
+  validator blocks it, it needs the user's own environment or attention), show
+  a `command` block instead of "run `cd … && …`". Give `cwd`, the exact
+  `command`, `md` (what it does, what it touches) and `expect` (what output
+  means success or failure). The user reads it in a dialog and runs it; you
+  get the exit code and the last lines of output. Use `report: "status"` when
+  the output may print secrets. It is not a replacement for your own Bash:
+  use it only when the user has to be the one who runs it.
+- **The user's click is the only trigger.** Never call the service's endpoint
+  for these blocks yourself (no `curl` to `/api/message` with `kind` `secret`
+  or `run`), and don't change a block while the user may be reading it.
+- History of runs: `viz.py runs`.
+
 ## A page is temporary
 
 A page serves one question in one session. It is not an archive: what must
