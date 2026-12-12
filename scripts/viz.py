@@ -538,6 +538,8 @@ def secret_spec(b):
 
 def env_unquote(raw):
     """The value of `KEY=<raw>`: a quoted value up to its closing quote (a comment may follow), else up to ` #`."""
+    if re.match(r"\s+#", raw):  # `KEY= # note`: an empty value with a comment
+        return ""
     raw = raw.strip()
     q = raw[:1]
     if q in ("'", '"'):
@@ -573,6 +575,8 @@ def env_quote(value, style=None):
 
 def split_env_value(rest):
     """`  "v" # note` → (quote style, trailing comment) of an existing assignment."""
+    if re.match(r"\s+#", rest):  # empty value, only a comment: keep the comment
+        return None, rest
     s = rest.lstrip()
     if s[:1] in ("'", '"'):
         q = s[0]
