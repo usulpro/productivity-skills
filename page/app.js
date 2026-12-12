@@ -1139,6 +1139,11 @@
 
   // ---------- attachments ----------
   function toggleAttach(a) {
+    if (!att.has(a.key) && a.src && (OVL.get(a.src) || []).length) {
+      const el = UNITS.get(a.unit);
+      const img = el && (el.matches("img") ? el : $$("img[data-lb]", el).find((x) => srcOf(x) === a.src));
+      if (img) { attachWithMarks(a, img, img.dataset.cap); return; }
+    }
     if (att.has(a.key)) att.delete(a.key); else att.set(a.key, a);
     saveDraft(); renderChips(); syncAttach(); sendLabel();
   }
@@ -1744,17 +1749,27 @@
   // image + layer → one PNG in the page's assets; the attachment points the session at that file
   async function attachMarked(btn) {
     const it = lbItems[lbIdx], u = it && it.closest(".u");
-    const shapes = OVL.get(lbSrc) || [];
-    if (!u || !shapes.length || !lbW) return;
+    if (!u || !(OVL.get(lbSrc) || []).length) return;
     btn.disabled = true;
+    const a = attachmentOf(u, "unit");
+    att.delete(a.key);
+    await attachWithMarks(a, lbImg, it.dataset.cap);
+    btn.disabled = false;
+  }
+  // Any way of attaching an image (📎 on the page, in the popup, "with marks") sends the marked copy when the
+  // image has marks: attaching it is the user's choice to send what they drew. Unattached marks stay here.
+  async function attachWithMarks(a, imgEl, cap) {
+    const shapes = OVL.get(a.src) || [];
     try {
-      const k = Math.min(1, 4000 / Math.max(lbW, lbH));
+      const W = imgEl.naturalWidth, H = imgEl.naturalHeight;
+      if (!W) throw new Error("image not loaded");
+      const k = Math.min(1, 4000 / Math.max(W, H));
       const cv = document.createElement("canvas");
-      cv.width = Math.round(lbW * k); cv.height = Math.round(lbH * k);
+      cv.width = Math.round(W * k); cv.height = Math.round(H * k);
       const ctx = cv.getContext("2d");
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
-      ctx.drawImage(lbImg, 0, 0, cv.width, cv.height);
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${lbW}" height="${lbH}" viewBox="0 0 ${lbW} ${lbH}">${layerSvg(shapes, lbW, lbH)}</svg>`;
+      ctx.drawImage(imgEl, 0, 0, cv.width, cv.height);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${layerSvg(shapes, W, H)}</svg>`;
       const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       const ov = new Image();
       await new Promise((ok, bad) => { ov.onload = ok; ov.onerror = () => bad(new Error("overlay")); ov.src = url; });
@@ -1762,15 +1777,16 @@
       URL.revokeObjectURL(url);
       let data;
       try { data = cv.toDataURL("image/png"); } catch (_) { throw new Error(t("dTainted")); }
-      const res = await post({ kind: "upload", src: lbSrc, data });
-      const base = attachmentOf(u, "unit");
-      const a = { ...base, key: `${base.unit}#marks${res.n}`, kind: "marked", text: `${t("dMarked")}: ${it.dataset.cap || base.text || lbSrc}`,
-        src: lbSrc, annotated: res.path, preview: fileUrl(res.rel), marks: shapes.length };
-      att.set(a.key, a);
-      saveDraft(); renderChips(); syncAttach(); sendLabel();
+      const res = await post({ kind: "upload", src: a.src, data });
+      att.set(a.key, { ...a, kind: "marked", text: `${t("dMarked")}: ${cap || a.text || a.src}`,
+        annotated: res.path, preview: fileUrl(res.rel), marks: shapes.length });
       toast(t("dAttached"));
-    } catch (e) { toast(t("error", { e: e.message }), null, null, "warn"); }
-    btn.disabled = false;
+    } catch (e) {
+      att.set(a.key, a);  // still attach the image itself, and say why the marks are missing
+      toast(t("error", { e: e.message }), null, null, "warn");
+    }
+    saveDraft(); renderChips(); syncAttach(); sendLabel();
+    if (lb.classList.contains("open")) { const u = lbItems[lbIdx] && lbItems[lbIdx].closest(".u"); $("[data-a=attach]", lb).classList.toggle("on", !!(u && att.has(u.dataset.key))); }
   }
 
   // the same layer over the image on the page, so marks stay visible after the popup closes
