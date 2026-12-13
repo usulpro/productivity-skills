@@ -1,7 +1,8 @@
 # productivity-skills
 
 Claude Code skills for working with an agent in the terminal: reading its
-output, discussing it and going through it item by item.
+output, discussing it and going through it item by item. Each skill installs
+on its own.
 
 | Skill | What it does |
 | --- | --- |
@@ -9,40 +10,55 @@ output, discussing it and going through it item by item.
 | [`viz`](skills/viz/SKILL.md) | Show a plan, spec, diff or options as a local page; comments on any sentence or element go straight back into the session |
 | [`zoom-in`](skills/zoom/zoom-in/SKILL.md), [`zoom-out`](skills/zoom/zoom-out/SKILL.md) | Show the last answer one step more detailed or more general, with stored levels |
 
-The skills need Python 3 and nothing else. State lives outside the repository,
-under `~/.local/state/` (`claude-viz`, `claude-zoom`, …).
+The skills need Python 3 and nothing else. State lives outside the skill
+folders, under `~/.local/state/` (`claude-viz`, `claude-iterate`, `claude-zoom`).
+They are written for Claude Code: `viz` talks to the Claude Code session, and
+`zoom` reads Claude Code transcripts.
 
 ## Install
 
+With the [`skills`](https://github.com/vercel-labs/skills) CLI, one skill at a time:
+
 ```sh
-git clone git@github.com:usulpro/productivity-skills.git
-cd productivity-skills
-./install.sh                       # links into ~/.claude (and $CLAUDE_CONFIG_DIR if set)
-./install.sh /path/to/other/claude-config   # another Claude profile, remembered
+npx skills add usulpro/productivity-skills --skill viz -g -a claude-code
+npx skills add usulpro/productivity-skills --skill iterate -g -a claude-code
+npx skills add usulpro/productivity-skills --skill zoom-in --skill zoom-out -g -a claude-code
 ```
 
-Each skill is linked as `<profile>/skills/<name>` pointing into this clone, so a
-change in the clone reaches every new session at once. A real folder already
-in the way is moved to `~/.local/share/productivity-skills/backup/` first.
+`-g` installs for the user (`~/.claude/skills/`) instead of the current
+project. Without `-g` the skill goes into the project and is recorded in its
+`skills-lock.json`; `npx skills install` restores it on another machine.
+
+A second Claude Code profile is the same command with its config dir:
+
+```sh
+CLAUDE_CONFIG_DIR=/path/to/profile npx skills add usulpro/productivity-skills --skill viz -g -a claude-code
+```
 
 ## Update
 
 ```sh
-./install.sh update      # git pull --ff-only, then link new skills, drop removed ones
-./install.sh status      # profiles and links
-./install.sh uninstall   # remove the links
+npx skills check -g          # what has changed upstream
+npx skills update -g viz     # one skill
+npx skills update -g         # all
 ```
-
-The remembered profiles are in `~/.config/productivity-skills/targets`.
 
 ## Layout
 
 ```
 skills/<name>/SKILL.md          one skill
-skills/zoom/{zoom-in,zoom-out}  two skills sharing scripts/ and prompts/
-install.sh
+skills/zoom/{zoom-in,zoom-out}  two skills; scripts/ and prompts/ are shared through symlinks
 ```
 
-A new skill is a folder under `skills/` with a `SKILL.md`; `./install.sh` picks
-it up. Scripts are referenced from `SKILL.md` as `${CLAUDE_SKILL_DIR}/scripts/…`,
-never by an absolute path.
+A new skill is a folder under `skills/` with a `SKILL.md`. Scripts are
+referenced from `SKILL.md` as `${CLAUDE_SKILL_DIR}/scripts/…`, never by an
+absolute path.
+
+## Settings
+
+| Variable | Skill | Default |
+| --- | --- | --- |
+| `VIZ_HOME` | viz | `~/.local/state/claude-viz/<profile>` |
+| `ITERATE_HOME` | iterate | `~/.local/state/claude-iterate` |
+| `ZOOM_HOME` | zoom | `~/.local/state/claude-zoom` |
+| `ZOOM_SESSION_ROOTS` | zoom | Extra Claude config dirs (`:`-separated) whose transcripts a zoom ref may come from |

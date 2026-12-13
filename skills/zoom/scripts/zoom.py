@@ -53,11 +53,6 @@ ZOOM_CMD = re.compile(r"^/?zoom[- _]?(in|out)\b", re.I)
 def session_roots():
     roots = []
     cands = [os.environ.get("CLAUDE_CONFIG_DIR"), str(Path.home() / ".claude")]
-    # Every Claude profile the skills are installed into (written by install.sh),
-    # so a zoom ref from one profile can be continued in another.
-    targets = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "productivity-skills/targets"
-    if targets.is_file():
-        cands += [line.strip() for line in targets.read_text().splitlines() if line.strip()]
     cands += (os.environ.get("ZOOM_SESSION_ROOTS") or "").split(os.pathsep)
     for c in cands:
         if not c:
