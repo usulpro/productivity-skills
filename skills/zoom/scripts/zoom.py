@@ -51,8 +51,10 @@ ZOOM_CMD = re.compile(r"^/?zoom[- _]?(in|out)\b", re.I)
 # ---------- transcripts ----------
 
 def session_roots():
+    """Transcript folders of this Claude Code profile only: its CLAUDE_CONFIG_DIR, or
+    ~/.claude when none is set. Other profiles only through ZOOM_SESSION_ROOTS."""
     roots = []
-    cands = [os.environ.get("CLAUDE_CONFIG_DIR"), str(Path.home() / ".claude")]
+    cands = [os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")]
     cands += (os.environ.get("ZOOM_SESSION_ROOTS") or "").split(os.pathsep)
     for c in cands:
         if not c:

@@ -47,9 +47,10 @@ HEAD = re.compile(r"^### (\d+(?:\.\d+)*)\. (.+?) — (todo|current|done|skipped)
 # ---------- transcripts ----------
 
 def session_roots():
-    """Transcript folders of every Claude Code profile we can see on this machine."""
+    """Transcript folders of this Claude Code profile only: its CLAUDE_CONFIG_DIR, or
+    ~/.claude when none is set. Other profiles only through ITERATE_SESSION_ROOTS."""
     roots = []
-    for c in (os.environ.get("CLAUDE_CONFIG_DIR"), str(Path.home() / ".claude")):
+    for c in (os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude"),):
         if c and (Path(c) / "projects").is_dir() and Path(c) / "projects" not in roots:
             roots.append(Path(c) / "projects")
     for extra in (os.environ.get("ITERATE_SESSION_ROOTS") or "").split(os.pathsep):

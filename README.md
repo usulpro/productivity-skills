@@ -41,7 +41,8 @@ Claude Code:
 npx skills add usulpro/productivity-skills --skill viz -g -a claude-code
 ```
 
-Codex:
+Codex (not tested yet: the skills are built and used with Claude Code, and
+parts of them rely on its sessions and transcripts):
 
 ```sh
 npx skills add usulpro/productivity-skills --skill iterate -g -a codex
