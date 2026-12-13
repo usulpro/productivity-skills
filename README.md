@@ -1,64 +1,57 @@
 # productivity-skills
 
-Claude Code skills for working with an agent in the terminal: reading its
-output, discussing it and going through it item by item. Each skill installs
-on its own.
+Agent skills that make long sessions with a coding agent easier to read,
+discuss and steer. Install only the ones you need.
 
-| Skill | What it does |
-| --- | --- |
-| [`iterate`](skills/iterate/SKILL.md) | Walk through a list or a long text one item at a time, with state any session on the machine can read and continue |
-| [`viz`](skills/viz/SKILL.md) | Show a plan, spec, diff or options as a local page; comments on any sentence or element go straight back into the session |
-| [`zoom-in`](skills/zoom/zoom-in/SKILL.md), [`zoom-out`](skills/zoom/zoom-out/SKILL.md) | Show the last answer one step more detailed or more general, with stored levels |
+## viz
 
-The skills need Python 3 and nothing else. State lives outside the skill
-folders, under `~/.local/state/` (`claude-viz`, `claude-iterate`, `claude-zoom`).
-They are written for Claude Code: `viz` talks to the Claude Code session, and
-`zoom` reads Claude Code transcripts.
+The agent shows its plan, spec, review or options as a local web page instead
+of a wall of terminal text. You comment by pointing at a sentence, an image or
+a table row, accept or reject pieces with one click, and draw on screenshots;
+everything goes straight back into the session. Questions are answered as
+notes under the piece they are about, so the text you have read stays put.
 
-## Install
+> Install the viz skill from usulpro/productivity-skills
 
-With the [`skills`](https://github.com/vercel-labs/skills) CLI, one skill at a time:
+## iterate
+
+Long lists and multi-point answers get handled one item at a time: the agent
+keeps the list, the current item and what was decided for each in a state
+file, so nothing is skipped and a session can be resumed or shared with
+another session later.
+
+> Install the iterate skill from usulpro/productivity-skills
+
+## zoom-in, zoom-out
+
+Change the level of detail of the last answer like zooming a map. `zoom-out`
+cuts it down to the main point, one step at a time; `zoom-in` unfolds what it
+only implied, or one chosen part of it. Every level is kept, so going back is
+instant.
+
+> Install the zoom-in and zoom-out skills from usulpro/productivity-skills
+
+## Install from the command line
+
+The skills need Python 3. Commands use the [`skills`](https://github.com/vercel-labs/skills) CLI.
+
+Claude Code:
 
 ```sh
 npx skills add usulpro/productivity-skills --skill viz -g -a claude-code
-npx skills add usulpro/productivity-skills --skill iterate -g -a claude-code
-npx skills add usulpro/productivity-skills --skill zoom-in --skill zoom-out -g -a claude-code
 ```
 
-`-g` installs for the user (`~/.claude/skills/`) instead of the current
-project. Without `-g` the skill goes into the project and is recorded in its
-`skills-lock.json`; `npx skills install` restores it on another machine.
-
-A second Claude Code profile is the same command with its config dir:
+Codex:
 
 ```sh
-CLAUDE_CONFIG_DIR=/path/to/profile npx skills add usulpro/productivity-skills --skill viz -g -a claude-code
+npx skills add usulpro/productivity-skills --skill iterate -g -a codex
 ```
 
-## Update
+Name several skills with repeated `--skill`, or drop `--skill` to choose from a
+list. Without `-g` a skill is installed into the current project only.
+
+Update:
 
 ```sh
-npx skills check -g          # what has changed upstream
-npx skills update -g viz     # one skill
-npx skills update -g         # all
+npx skills update -g
 ```
-
-## Layout
-
-```
-skills/<name>/SKILL.md          one skill
-skills/zoom/{zoom-in,zoom-out}  two skills; scripts/ and prompts/ are shared through symlinks
-```
-
-A new skill is a folder under `skills/` with a `SKILL.md`. Scripts are
-referenced from `SKILL.md` as `${CLAUDE_SKILL_DIR}/scripts/…`, never by an
-absolute path.
-
-## Settings
-
-| Variable | Skill | Default |
-| --- | --- | --- |
-| `VIZ_HOME` | viz | `~/.local/state/claude-viz/<profile>` |
-| `ITERATE_HOME` | iterate | `~/.local/state/claude-iterate` |
-| `ZOOM_HOME` | zoom | `~/.local/state/claude-zoom` |
-| `ZOOM_SESSION_ROOTS` | zoom | Extra Claude config dirs (`:`-separated) whose transcripts a zoom ref may come from |
